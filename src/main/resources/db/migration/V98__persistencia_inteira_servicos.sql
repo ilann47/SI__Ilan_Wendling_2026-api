@@ -1,13 +1,6 @@
 -- Preserva valores, identidade, situação e revisão; não recalcula notas ou ordens.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-        OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'V98 restrita ao banco fiscal local de teste';
-    END IF;
-END $$;
 
 -- Reinstala as regras cujos operandos mudam de unidade.
 DROP TRIGGER tg_nota_ordem_servico_v65 ON nota_servico;

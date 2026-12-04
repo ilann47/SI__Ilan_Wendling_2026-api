@@ -3,14 +3,6 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
 
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-        OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'V99 restrita ao banco fiscal local de teste';
-    END IF;
-END $$;
-
 -- Os limites absolutos de percentual precisam ser expressos na nova unidade.
 ALTER TABLE condicao_pagamento DROP CONSTRAINT ck_condicao_percentuais;
 ALTER TABLE parcela_condicao_pagamento DROP CONSTRAINT ck_parcela_valores;

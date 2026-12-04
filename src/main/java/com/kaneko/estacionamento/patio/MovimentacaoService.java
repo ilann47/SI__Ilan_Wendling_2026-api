@@ -3,12 +3,18 @@ package com.kaneko.estacionamento.patio;
 import com.kaneko.estacionamento.auditoria.AuditoriaService;
 import com.kaneko.estacionamento.auditoria.ClasseRetencaoAuditoria;
 import com.kaneko.estacionamento.auditoria.RegistrarAuditoriaCommand;
+import com.kaneko.estacionamento.common.exception.CampoInvalidoException;
 import com.kaneko.estacionamento.common.exception.ConflitoException;
 import com.kaneko.estacionamento.common.exception.RecursoNaoEncontradoException;
+import com.kaneko.estacionamento.common.util.MilionesimosConverter;
+import com.kaneko.estacionamento.organizacao.Organizacao;
+import com.kaneko.estacionamento.organizacao.OrganizacaoRepository;
 import com.kaneko.estacionamento.patio.dto.EntradaRequest;
 import java.math.BigDecimal;
-import com.kaneko.estacionamento.common.util.MilionesimosConverter;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -22,18 +28,21 @@ import org.springframework.transaction.annotation.Transactional;
  * cobranca avulsa.
  *
  * <p>Na entrada, o tipo e determinado automaticamente: se o veiculo possui um
- * contrato de mensalista ATIVO, a movimentacao e MENSALISTA; caso contrario,
- * AVULSO, aplicando-se a tarifa vigente. A regra de uma unica movimentacao
- * aberta por veiculo espelha {@code uq_mov_veiculo_aberta}.
+ * contrato de mensalista ATIVO e vigente na data da entrada, a movimentacao e
+ * MENSALISTA; caso contrario, AVULSO, aplicando-se a tarifa vigente. A regra de
+ * uma unica movimentacao aberta por veiculo espelha {@code uq_mov_veiculo_aberta}.
  */
 @Service
 public class MovimentacaoService {
+
+    private static final ZoneId FUSO_PADRAO = ZoneId.of("America/Sao_Paulo");
 
     private final MovimentacaoRepository repository;
     private final VeiculoRepository veiculoRepository;
     private final MensalistaRepository mensalistaRepository;
     private final TarifaRepository tarifaRepository;
     private final PatioRepository patioRepository;
+    private final OrganizacaoRepository organizacaoRepository;
     private final AuditoriaService auditoria;
     private final PatioEventoRepository estadiasEvento;
     private final PatioCobrancaCentavosRepository centavos;
@@ -43,6 +52,7 @@ public class MovimentacaoService {
                                MensalistaRepository mensalistaRepository,
                                TarifaRepository tarifaRepository,
                                PatioRepository patioRepository,
+                               OrganizacaoRepository organizacaoRepository,
                                AuditoriaService auditoria,
                                PatioEventoRepository estadiasEvento,
                                PatioCobrancaCentavosRepository centavos) {
@@ -51,6 +61,7 @@ public class MovimentacaoService {
         this.mensalistaRepository = mensalistaRepository;
         this.tarifaRepository = tarifaRepository;
         this.patioRepository = patioRepository;
+        this.organizacaoRepository = organizacaoRepository;
         this.auditoria = auditoria;
         this.estadiasEvento = estadiasEvento;
         this.centavos = centavos;
@@ -114,26 +125,40 @@ public class MovimentacaoService {
             throw new ConflitoException("Este veiculo ja esta no patio (ha uma movimentacao aberta).");
         }
 
+        OffsetDateTime dataEntrada = OffsetDateTime.now();
         Movimentacao mov = new Movimentacao();
         mov.setOrganizacaoId(organizacaoId);
         mov.setPatioTurnoEntradaId(turnoId);
         mov.setVeiculo(veiculo);
-        mov.setDataEntrada(OffsetDateTime.now());
+        mov.setDataEntrada(dataEntrada);
         mov.setStatus(StatusMovimentacao.ABERTO);
         if (patioDoTurno != null) {
             mov.setPatio(patioDoTurno);
+        } else if (organizacaoId != null) {
+            if (req.patioId() == null) {
+                throw new CampoInvalidoException("patioId", "O pátio é obrigatório na operação organizacional.");
+            }
+            mov.setPatio(prepararPatioDaEntrada(organizacaoId, req.patioId()));
         } else if (req.patioId() != null) {
-            mov.setPatio((organizacaoId == null ? patioRepository.findById(req.patioId())
-                    : patioRepository.findByIdAndOrganizacaoId(req.patioId(), organizacaoId))
-                    .orElseThrow(() -> new RecursoNaoEncontradoException("Patio", req.patioId())));
+            Patio patioLegado = patioRepository.findByIdAndOrganizacaoIdIsNull(req.patioId())
+                    .orElseThrow(() -> new RecursoNaoEncontradoException("Patio", req.patioId()));
+            if (Boolean.FALSE.equals(patioLegado.getAtivo())) {
+                throw new ConflitoException("O pátio informado está inativo.");
+            }
+            if (repository.countByPatioIdAndStatus(patioLegado.getId(), StatusMovimentacao.ABERTO)
+                    >= patioLegado.getCapacidadeOperacional()) {
+                throw new ConflitoException("Este pátio atingiu sua capacidade operacional.");
+            }
+            mov.setPatio(patioLegado);
         }
 
-        Optional<Mensalista> contrato =
-                organizacaoId == null
-                        ? mensalistaRepository.findFirstByVeiculoIdAndStatus(
-                                veiculo.getId(), StatusMensalista.ATIVO)
-                        : mensalistaRepository.findFirstByOrganizacaoIdAndVeiculoIdAndStatus(
-                                organizacaoId, veiculo.getId(), StatusMensalista.ATIVO);
+        LocalDate hoje = dataEntrada.atZoneSameInstant(resolverFuso(organizacaoId)).toLocalDate();
+        Optional<Mensalista> contrato = (organizacaoId == null
+                ? mensalistaRepository.findFirstByVeiculoIdAndStatus(
+                        veiculo.getId(), StatusMensalista.ATIVO)
+                : mensalistaRepository.findFirstByOrganizacaoIdAndVeiculoIdAndStatus(
+                        organizacaoId, veiculo.getId(), StatusMensalista.ATIVO))
+                .filter(m -> estaVigente(m, hoje));
         if (evento) {
             mov.setTipo(TipoMovimentacao.AVULSO);
         } else if (contrato.isPresent()) {
@@ -154,6 +179,28 @@ public class MovimentacaoService {
         if (organizacaoId != null && !evento) centavos.marcarComum(organizacaoId, mov.getId());
         auditar(mov, "MOVIMENTACAO_ABERTA", null, snapshot(mov));
         return mov;
+    }
+
+    private static boolean estaVigente(Mensalista m, LocalDate data) {
+        return !data.isBefore(m.getDataInicio())
+                && (m.getDataFim() == null || !data.isAfter(m.getDataFim()));
+    }
+
+    private ZoneId resolverFuso(Long organizacaoId) {
+        if (organizacaoId == null) {
+            return FUSO_PADRAO;
+        }
+        return organizacaoRepository.findById(organizacaoId)
+                .map(Organizacao::getFusoHorario)
+                .filter(tz -> tz != null && !tz.isBlank())
+                .map(tz -> {
+                    try {
+                        return ZoneId.of(tz.trim());
+                    } catch (DateTimeException ex) {
+                        return FUSO_PADRAO;
+                    }
+                })
+                .orElse(FUSO_PADRAO);
     }
 
     @Transactional

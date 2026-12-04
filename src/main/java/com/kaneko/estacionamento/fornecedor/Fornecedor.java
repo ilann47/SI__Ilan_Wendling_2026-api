@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * Fornecedor (raiz do agregado), com seus e-mails e telefones de contato.
@@ -93,9 +94,11 @@ public class Fornecedor extends BaseEntity {
     @Column(name = "observacao", length = 255)
     private String observacao;
 
+    @BatchSize(size = 50)
     @OneToMany(mappedBy = "fornecedor", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<FornecedorEmail> emails = new LinkedHashSet<>();
 
+    @BatchSize(size = 50)
     @OneToMany(mappedBy = "fornecedor", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<FornecedorTelefone> telefones = new LinkedHashSet<>();
 }

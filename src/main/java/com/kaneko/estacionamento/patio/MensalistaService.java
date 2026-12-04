@@ -1,23 +1,25 @@
 package com.kaneko.estacionamento.patio;
 
-import com.kaneko.estacionamento.common.exception.ConflitoException;
-import com.kaneko.estacionamento.common.exception.RecursoNaoEncontradoException;
 import com.kaneko.estacionamento.auditoria.AuditoriaService;
 import com.kaneko.estacionamento.auditoria.ClasseRetencaoAuditoria;
 import com.kaneko.estacionamento.auditoria.RegistrarAuditoriaCommand;
+import com.kaneko.estacionamento.common.exception.ConflitoException;
+import com.kaneko.estacionamento.common.exception.RecursoNaoEncontradoException;
 import com.kaneko.estacionamento.financeiro.ContaReceber;
 import com.kaneko.estacionamento.financeiro.ContaReceberRepository;
 import com.kaneko.estacionamento.financeiro.SituacaoContaReceber;
+import com.kaneko.estacionamento.fiscal.NotaServicoRepository;
 import com.kaneko.estacionamento.patio.dto.MensalistaRequest;
 import com.kaneko.estacionamento.pessoas.Cliente;
 import com.kaneko.estacionamento.pessoas.ClienteRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.util.Map;
 
 /**
  * Regras de negocio do contrato de Mensalista.
@@ -33,17 +35,23 @@ public class MensalistaService {
     private final ClienteRepository clienteRepository;
     private final VeiculoRepository veiculoRepository;
     private final ContaReceberRepository contaReceberRepository;
+    private final MovimentacaoRepository movimentacaoRepository;
+    private final NotaServicoRepository notaServicoRepository;
     private final AuditoriaService auditoria;
 
     public MensalistaService(MensalistaRepository repository,
                              ClienteRepository clienteRepository,
                              VeiculoRepository veiculoRepository,
                              ContaReceberRepository contaReceberRepository,
+                             MovimentacaoRepository movimentacaoRepository,
+                             NotaServicoRepository notaServicoRepository,
                              AuditoriaService auditoria) {
         this.repository = repository;
         this.clienteRepository = clienteRepository;
         this.veiculoRepository = veiculoRepository;
         this.contaReceberRepository = contaReceberRepository;
+        this.movimentacaoRepository = movimentacaoRepository;
+        this.notaServicoRepository = notaServicoRepository;
         this.auditoria = auditoria;
     }
 
@@ -112,6 +120,15 @@ public class MensalistaService {
     public void excluir(Long organizacaoId, Long id) {
         Mensalista mensalista = buscar(organizacaoId, id);
         Map<String, Object> anterior = snapshot(mensalista);
+        boolean possuiHistoricoVinculado = movimentacaoRepository.existsByMensalistaId(mensalista.getId())
+                || contaReceberRepository.existsByMensalistaId(mensalista.getId())
+                || notaServicoRepository.existsByMensalistaId(mensalista.getId());
+        if (possuiHistoricoVinculado) {
+            mensalista.setStatus(StatusMensalista.CANCELADO);
+            mensalista = repository.saveAndFlush(mensalista);
+            auditar(mensalista, "MENSALISTA_CANCELADO", anterior, snapshot(mensalista));
+            return;
+        }
         repository.delete(mensalista);
         repository.flush();
         auditar(mensalista, "MENSALISTA_CANCELADO", anterior, snapshot(mensalista));
@@ -120,7 +137,7 @@ public class MensalistaService {
     /**
      * Gera a mensalidade (titulo a receber) de um contrato ATIVO, vinculada ao
      * mensalista — conecta o patio ao financeiro (requisito 4.30). A competencia
-     * e controlada pela data de vencimento informada.
+     * e controlada pela data de vencimento informada (uma cobranca ativa por mes).
      */
     @Transactional
     public ContaReceber gerarMensalidade(Long organizacaoId, Long id, LocalDate vencimento) {
@@ -132,6 +149,14 @@ public class MensalistaService {
         LocalDate venc = vencimento != null ? vencimento : emissao;
         if (venc.isBefore(emissao)) {
             throw new ConflitoException("A data de vencimento não pode ser anterior à emissão.");
+        }
+        YearMonth competencia = YearMonth.from(venc);
+        if (contaReceberRepository.existeMensalidadeAtivaNaCompetencia(
+                mensalista.getId(),
+                SituacaoContaReceber.CANCELADA,
+                competencia.atDay(1),
+                competencia.atEndOfMonth())) {
+            throw new ConflitoException("Já existe uma mensalidade gerada para este contrato nesta competência.");
         }
         ContaReceber conta = new ContaReceber();
         conta.setOrganizacaoId(organizacaoId);

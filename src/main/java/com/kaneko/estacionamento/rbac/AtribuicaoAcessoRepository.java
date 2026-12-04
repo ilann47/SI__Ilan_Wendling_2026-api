@@ -1,8 +1,9 @@
 package com.kaneko.estacionamento.rbac;
 
+import com.kaneko.estacionamento.rbac.dto.AtribuicaoAcessoResponse;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.time.OffsetDateTime;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +11,18 @@ import org.springframework.data.repository.query.Param;
 public interface AtribuicaoAcessoRepository extends JpaRepository<AtribuicaoAcesso, Long> {
     Optional<AtribuicaoAcesso> findByIdAndMembershipIdAndOrganizacaoId(Long id, Long membershipId, Long orgId);
     boolean existsByMembershipIdAndPapelIdAndOrganizacaoIdAndRevogadoEmIsNull(Long membershipId, Long papelId, Long orgId);
+
+    @Query("""
+        SELECT new com.kaneko.estacionamento.rbac.dto.AtribuicaoAcessoResponse(
+            a.id, a.membershipId, a.organizacaoId, p.codigo, a.escopoTipo, a.escopoId,
+            a.concedidoEm, a.vigenteDe, a.vigenteAte, a.revogadoEm, a.motivoRevogacao, a.version)
+        FROM AtribuicaoAcesso a JOIN Papel p ON p.id = a.papelId
+        WHERE a.membershipId = :membershipId AND a.organizacaoId = :orgId
+        ORDER BY CASE WHEN a.revogadoEm IS NULL THEN 0 ELSE 1 END ASC, a.vigenteDe DESC, a.id DESC
+        """)
+    List<AtribuicaoAcessoResponse> listarPorMembershipEOrganizacao(
+            @Param("membershipId") Long membershipId,
+            @Param("orgId") Long orgId);
 
     @Query(value = """
         WITH papeis_vigentes AS (

@@ -34,6 +34,10 @@ public record ProdutoResponse(
 ) {
 
     public static ProdutoResponse from(Produto p) {
+        return from(p, p.getQuantidade());
+    }
+
+    public static ProdutoResponse from(Produto p, BigDecimal quantidadeEfetiva) {
         return new ProdutoResponse(
                 p.getId(),
                 p.getNome(),
@@ -49,7 +53,7 @@ public record ProdutoResponse(
                 p.getCusto(),
                 p.getValorVenda(),
                 p.getPercentualLucro(),
-                p.getQuantidade(),
+                quantidadeEfetiva,
                 p.getQuantidadeMinima(),
                 p.getDescricao(),
                 p.getObservacao(),

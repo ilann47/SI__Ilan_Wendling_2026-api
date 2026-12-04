@@ -72,6 +72,49 @@ class RelatorioTenantApiTest {
                 .andExpect(jsonPath("$.servicos").value(900)).andExpect(jsonPath("$.totalFaturado").value(900));
     }
 
+    @Test
+    void faturamentoContabilizaBaixaParcialNoRegimeDeCaixaERespeitaFusoDaOrganizacao() throws Exception {
+        jdbc.update("UPDATE organizacao SET fuso_horario = 'America/Manaus' WHERE id = ?", tenantA.organizacaoId());
+        var cliente = new com.kaneko.estacionamento.pessoas.Cliente();
+        cliente.setOrganizacaoId(tenantA.organizacaoId());
+        cliente.setNome("Cliente Caixa Parcial");
+        cliente.setDocumento("52998224725");
+        clientes.saveAndFlush(cliente);
+
+        String tituloBody = mvc.perform(post("/api/contas-receber")
+                        .header("Authorization", tenantA.tokenContextual())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clienteId\":" + cliente.getId()
+                                + ",\"valorOriginal\":1000.00,\"dataVencimento\":\""
+                                + LocalDate.now().plusDays(15) + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long contaId = com.jayway.jsonpath.JsonPath.<Number>read(tituloBody, "$.id").longValue();
+
+        mvc.perform(post("/api/contas-receber/{id}/baixa", contaId)
+                        .header("Authorization", tenantA.tokenContextual())
+                        .header("Idempotency-Key", "baixa-parcial-relatorio")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"valor\":350.25}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.situacao").value("PARCIAL"));
+
+        LocalDate hojeManaus = LocalDate.now(java.time.ZoneId.of("America/Manaus"));
+        mvc.perform(get("/api/relatorios/faturamento")
+                        .header("Authorization", tenantA.tokenContextual())
+                        .param("inicio", hojeManaus.toString())
+                        .param("fim", hojeManaus.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recebimentos").value(350.25));
+
+        mvc.perform(get("/api/relatorios/faturamento")
+                        .header("Authorization", tenantB.tokenContextual())
+                        .param("inicio", hojeManaus.toString())
+                        .param("fim", hojeManaus.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recebimentos").value(0));
+    }
+
     private void criarNotaServico(TenantFixture contexto,String numero,int valor) {
         var cliente=new com.kaneko.estacionamento.pessoas.Cliente();
         cliente.setOrganizacaoId(contexto.organizacaoId()); cliente.setNome("Cliente relatório");

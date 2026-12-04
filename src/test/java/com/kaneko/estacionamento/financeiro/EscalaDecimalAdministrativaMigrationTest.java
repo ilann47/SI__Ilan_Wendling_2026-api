@@ -81,7 +81,7 @@ class EscalaDecimalAdministrativaMigrationTest {
 
     private void migrar(String schema, String versao) {
         Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
-                .locations("classpath:db/migration", "classpath:db/test-cutover")
+                .locations("classpath:db/migration")
                 .target(MigrationVersion.fromVersion(versao)).load().migrate();
     }
 }

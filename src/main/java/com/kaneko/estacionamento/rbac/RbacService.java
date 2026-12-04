@@ -91,6 +91,13 @@ public class RbacService {
     }
 
     @Transactional(readOnly = true)
+    public List<AtribuicaoAcessoResponse> listarAtribuicoes(Long membershipId, Long orgId) {
+        memberships.findByIdAndOrganizacaoId(membershipId, orgId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Membership", membershipId));
+        return atribuicoes.listarPorMembershipEOrganizacao(membershipId, orgId);
+    }
+
+    @Transactional(readOnly = true)
     public List<String> permissoes(Long membershipId, Long orgId) {
         return atribuicoes.permissoesEfetivas(membershipId, orgId, OffsetDateTime.now());
     }

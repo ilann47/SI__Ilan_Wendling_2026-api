@@ -115,6 +115,70 @@ class AutorizacaoPerfilTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void operadorLeGeografiaMasNaoPodeCriarEditarNemExcluir() throws Exception {
+        String paisBody = mvc.perform(post("/api/paises").header("Authorization", tokenAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Pais Geo Seguranca\",\"sigla\":\"PGS\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Number paisId = com.jayway.jsonpath.JsonPath.read(paisBody, "$.id");
+
+        String estadoBody = mvc.perform(post("/api/estados").header("Authorization", tokenAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Estado Geo\",\"uf\":\"EG\",\"paisId\":" + paisId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Number estadoId = com.jayway.jsonpath.JsonPath.read(estadoBody, "$.id");
+
+        String cidadeBody = mvc.perform(post("/api/cidades").header("Authorization", tokenAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Cidade Geo\",\"estadoId\":" + estadoId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Number cidadeId = com.jayway.jsonpath.JsonPath.read(cidadeBody, "$.id");
+
+        // GET permanece acessivel ao OPERADOR
+        mvc.perform(get("/api/paises").header("Authorization", tokenOperador)).andExpect(status().isOk());
+        mvc.perform(get("/api/estados").header("Authorization", tokenOperador)).andExpect(status().isOk());
+        mvc.perform(get("/api/cidades").header("Authorization", tokenOperador)).andExpect(status().isOk());
+
+        // POST, PUT e DELETE em Pais, Estado e Cidade exigem ROLE_ADMIN -> 403 para OPERADOR
+        mvc.perform(post("/api/paises").header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Outro Pais\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/paises/" + paisId).header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Pais Alterado\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/paises/" + paisId).header("Authorization", tokenOperador))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/estados").header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Outro Estado\",\"uf\":\"OE\",\"paisId\":" + paisId + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/estados/" + estadoId).header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Estado Alterado\",\"uf\":\"EG\",\"paisId\":" + paisId + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/estados/" + estadoId).header("Authorization", tokenOperador))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/cidades").header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Outra Cidade\",\"estadoId\":" + estadoId + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/cidades/" + cidadeId).header("Authorization", tokenOperador)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Cidade Alterada\",\"estadoId\":" + estadoId + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/cidades/" + cidadeId).header("Authorization", tokenOperador))
+                .andExpect(status().isForbidden());
+    }
+
     // ---- Perfil global nao substitui permissoes contextuais ----
 
     @Test

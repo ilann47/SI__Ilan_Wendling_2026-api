@@ -2,14 +2,11 @@
 
 # 21. Estado de Implementação e Dependências
 
-> Atualização 2026-08-04: a V55 tornou Nota de Entrada e Conta a Pagar
-> tenant-aware e conectou a confirmação ao razão de estoque V54.
-> A V56 acrescenta Nota de Saída, baixa no razão e Conta a Receber tenant-aware.
-> A V57 conclui Nota de Serviço tenant-aware e gera títulos a receber na emissão.
-> A V63 implementa Ordem de Compra e recebimentos físicos tenant-aware e permite
-> vincular a Nota de Entrada sem duplicar o movimento de estoque.
-> A V64 implementa Venda Administrativa, baixa no razão, Conta a Receber e
-> vínculo documental com Nota de Saída sem duplicidade.
+> Atualização 2026-11-26:
+> - As migrations estão unificadas exclusivamente em `src/main/resources/db/migration/` (`V1` a `V111`, sem `db/test-cutover`), com persistência inteira em milionésimos (`V96`–`V100`) aplicável em qualquer ambiente limpo.
+> - Ordem de Compra (`V77`), Pedido de Venda / Venda Administrativa (`V82`) e Despesas Avulsas (`V105`) foram removidos do produto e do schema ativo; compras e vendas ocorrem diretamente via Nota de Entrada (incluindo importação/conciliação XML NF-e) e Nota de Saída.
+> - O Caixa do Pátio (`V101`–`V110`) está implementado e operacional por turno/pátio (entradas, saídas, conferência em centavos, sangria/suprimento em dinheiro, estadia de evento e rascunho automático de NFS-e, mantendo eventos fiscais municipais em `PENDENTE_EMISSAO` até integração externa).
+> - Novos contratos autenticados compartilhados com o frontend: troca da própria senha (`POST /api/v1/me/password`), atualização administrativa de usuário com senha opcional e `ativo` (`PUT /api/usuarios/{id}`) e listagem de atribuições de papel por vínculo (`GET /api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments`).
 
 ## 21.1 Finalidade
 
@@ -47,12 +44,12 @@ Estados utilizados:
 | UC719 — Encerrar movimentação | `CONCLUIDA` | — | Sessão `PEDIDO_EVENTO` encerrada atomicamente no check-out | Tarifação rotativa tenant-aware pertence à Onda 3 | Preservar o fluxo de evento e integrar as demais origens sem reutilizar sua tarifa |
 | UC720 — Fechar evento | `PARCIALMENTE_CONCLUIDA` | Fontes financeiras canônicas para a parte restante | Encerramento operacional versionado, bloqueio de ocupação/presença/sessão aberta e ressalva financeira auditável | Conciliação, aprovação, relatório de fechamento e finalização | Pagamento, reembolso, caixa, fiscal e repasse autênticos disponíveis |
 | UC721 — DRE por evento | `BLOQUEADA_POR_DEPENDENCIA_INTERNA` | Fontes financeiras e fechamento | Relatórios legados existem | Linhagem econômica por evento | Disponibilizar fontes financeiras canônicas ou modo preliminar formal |
-| UC722 — Documento fiscal | `BLOQUEADA_EXTERNAMENTE` | Provedor fiscal, certificado e contratos regulatórios | Registros fiscais legados permanecem preservados | Transmissão, protocolo, contingência e armazenamento fiscal seguro | Provider/ambiente/certificado e escopo fiscal definidos |
-| UC723–UC724 — Compra e venda administrativa | `CONCLUIDA` | — | Compra/recebimento pela V63 e Venda Administrativa pela V64, ambas integradas ao razão, fiscal interno e financeiro sem efeitos duplicados | — | Reabrir somente por defeito ou mudança aprovada |
+| UC722 — Documento fiscal | `BLOQUEADA_EXTERNAMENTE` | Provedor fiscal, certificado e contratos regulatórios | Notas de Entrada (manual + XML), Saída e Serviço (com origens de pátio/OS e rascunho automático) operam internamente; `patio_evento_fiscal` permanece `PENDENTE_EMISSAO` | Transmissão municipal/SEFAZ, protocolo, contingência e armazenamento fiscal externo | Provider/ambiente/certificado e escopo fiscal definidos |
+| UC723–UC724 — Compra e venda administrativa | `SUBSTITUIDA` | — | Ordem de Compra (`V77`) e Pedido de Venda Administrativo (`V82`) foram removidos; operação consolidada diretamente em Nota de Entrada (manual/XML) e Nota de Saída integradas ao razão de estoque (custo médio) e financeiro; Despesas Avulsas removidas na `V105` | — | Manter evolução diretamente sobre Nota de Entrada e Nota de Saída |
 | Onda 5 — Ordem de Serviço | `CONCLUIDA` | — | V65 implementa agregado tenant-aware, execução, conclusão, cancelamento e faturamento único por Nota de Serviço | Transmissão fiscal externa permanece fora do recorte | Reabrir somente por defeito ou mudança aprovada |
-| UC725 — Venda PDV | `BLOQUEADA_POR_DEPENDENCIA_INTERNA` | Caixa, pagamento transacional e razão de estoque | Cadastros legados de produto existem | Venda, recebimento, caixa, estoque e fiscal conciliáveis | Concluir pagamentos, estoque enterprise e UC728 |
-| UC726–UC727 — Mensalista e rotativo | `PARCIALMENTE_EXECUTAVEL` | Onda 3 e políticas próprias | Serviços atuais de mensalista, tarifa e movimentação existem | Ownership, planos versionados, origens e integração financeira | Migrar o grafo operacional após os cadastros empresariais necessários |
-| UC728 — Caixa | `BLOQUEADA_POR_DEPENDENCIA_INTERNA` | Pagamentos e PDV | Financeiro legado existe | Sessão de caixa, diferenças e conciliação | Concluir pagamento transacional e preparar PDV |
+| UC725 — Venda PDV | `BLOQUEADA_POR_DEPENDENCIA_INTERNA` | Pagamento transacional integrado ao PDV de conveniência | Catálogo, razão de estoque e Nota de Saída existem | PDV dedicado de conveniência com pagamento transacional | Definir contrato comercial do PDV de conveniência |
+| UC726–UC727 — Mensalista e rotativo | `CONCLUIDA` | — | Mensalista (`V60`), Tarifa (`V59`), Veículo (`V58`) e Movimentação (`V61`) tenant-aware, vigência contratual, competência única de mensalidade e operação no Caixa do Pátio | Planos comerciais avançados pertencem a recortes futuros | Reabrir somente por defeito ou mudança aprovada |
+| UC728 — Caixa do Pátio | `CONCLUIDA` | — | Turno de caixa por pátio (`V101`–`V110`), abertura/fechamento, cobrança em centavos, movimentos em dinheiro (sangria/suprimento), estadias de evento e preparo de rascunho de NFS-e | Conciliação com adquirente/gateway externo depende de UC714/UC730 | Reabrir somente por defeito ou mudança aprovada |
 | UC729 — Escalas | `BLOQUEADA_POR_DEPENDENCIA_INTERNA` | Identidade laboral canônica e contrato de escala | Usuário, funcionário e evento existem isoladamente | Vínculo usuário–funcionário–colaborador, catálogo de função/qualificação, API e máquina de estados executável | Definir o vínculo canônico e os contratos de criação/publicação/execução sem reutilizar o colaborador legado como identidade autenticável |
 | UC730 — Integração externa | `BLOQUEADA_EXTERNAMENTE` | Provider/contrato por categoria | Outbox transacional existe | Inbox, adapters, credenciais, retries e quarentena por integração | Escolher uma integração real e fornecer ambiente/credenciais de homologação |
 

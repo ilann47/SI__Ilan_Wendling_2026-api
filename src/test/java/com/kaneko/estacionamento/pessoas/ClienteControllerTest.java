@@ -226,4 +226,27 @@ class ClienteControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{ \"nome\": \"Sem Doc\" }"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void rejeitaDocumentoSemDigitosOrdenacaoInvalidaECoringaNoFiltro() throws Exception {
+        mvc.perform(post("/api/clientes")
+                        .header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"nome\": \"Pontuacao\", \"documento\": \"---...///\" }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erros.documento").exists());
+
+        mvc.perform(get("/api/clientes")
+                        .header("Authorization", token)
+                        .param("sort", "campoInexistente,asc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        criar("Cliente Normal", "12345678909");
+        mvc.perform(get("/api/clientes")
+                        .header("Authorization", token)
+                        .param("nome", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
 }

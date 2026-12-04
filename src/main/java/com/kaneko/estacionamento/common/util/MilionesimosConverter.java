@@ -19,8 +19,4 @@ public class MilionesimosConverter implements AttributeConverter<BigDecimal, Big
     public BigDecimal convertToEntityAttribute(BigDecimal inteiro) {
         return inteiro == null ? null : new BigDecimal(inteiro.toBigIntegerExact(), ESCALA);
     }
-
-    public static BigDecimal ler(BigDecimal atual, BigDecimal legado) {
-        return atual != null || legado == null ? atual : legado.setScale(ESCALA, RoundingMode.UNNECESSARY);
-    }
 }

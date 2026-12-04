@@ -64,7 +64,7 @@ public class FuncionarioService {
 
     @Transactional
     public Funcionario criar(Long organizacaoId, FuncionarioRequest req) {
-        String cpf = Documentos.soDigitos(req.cpf());
+        String cpf = Documentos.exigirDigitos(req.cpf(), "cpf", "Informe um CPF válido.");
         if (repository.existeCpf(organizacaoId, cpf, null)) {
             throw new ConflitoException("Ja existe um funcionario cadastrado com este CPF.");
         }
@@ -79,7 +79,7 @@ public class FuncionarioService {
     @Transactional
     public Funcionario atualizar(Long organizacaoId, Long id, FuncionarioRequest req) {
         Funcionario funcionario = buscar(organizacaoId, id);
-        String cpf = Documentos.soDigitos(req.cpf());
+        String cpf = Documentos.exigirDigitos(req.cpf(), "cpf", "Informe um CPF válido.");
         if (repository.existeCpf(organizacaoId, cpf, id)) {
             throw new ConflitoException("Ja existe um funcionario cadastrado com este CPF.");
         }

@@ -1,6 +1,9 @@
 package com.kaneko.estacionamento.conveniencia;
 
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -13,6 +16,10 @@ import org.springframework.data.jpa.repository.Query;
  */
 public interface ProdutoRepository extends JpaRepository<Produto, Long>,
         JpaSpecificationExecutor<Produto> {
+
+    @Override
+    @EntityGraph(attributePaths = {"marca", "unidadeMedida", "categoria"})
+    Page<Produto> findAll(Specification<Produto> spec, Pageable pageable);
 
     /** Unicidade do codigo de barras (uq_produto_codigo_barras), quando informado. */
     @Query("""

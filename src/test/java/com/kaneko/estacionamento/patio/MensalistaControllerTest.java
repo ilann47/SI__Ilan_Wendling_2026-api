@@ -160,6 +160,17 @@ class MensalistaControllerTest {
         mvc.perform(get("/api/contas-receber"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1));
+
+        // Impede segunda mensalidade ativa na mesma competencia (YearMonth)
+        mvc.perform(post("/api/mensalistas/" + id + "/mensalidade").param("vencimento", "2030-12-25"))
+                .andExpect(status().isConflict());
+
+        // Ao excluir contrato com titulo vinculado, cancela logicamente sem violar FK
+        mvc.perform(delete("/api/mensalistas/" + id))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/mensalistas/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELADO"));
     }
 
     @Test

@@ -63,7 +63,7 @@ public class TransportadoraService {
 
     @Transactional
     public Transportadora criar(Long organizacaoId, TransportadoraRequest req) {
-        String documento = Documentos.soDigitos(req.documento());
+        String documento = Documentos.exigirDigitos(req.documento(), "documento", "Informe um documento válido.");
         if (repository.existeDocumento(organizacaoId, documento, null)) {
             throw new ConflitoException("Ja existe uma transportadora cadastrada com este documento.");
         }
@@ -78,7 +78,7 @@ public class TransportadoraService {
     @Transactional
     public Transportadora atualizar(Long organizacaoId, Long id, TransportadoraRequest req) {
         Transportadora t = buscar(organizacaoId, id);
-        String documento = Documentos.soDigitos(req.documento());
+        String documento = Documentos.exigirDigitos(req.documento(), "documento", "Informe um documento válido.");
         if (repository.existeDocumento(organizacaoId, documento, id)) {
             throw new ConflitoException("Ja existe uma transportadora cadastrada com este documento.");
         }

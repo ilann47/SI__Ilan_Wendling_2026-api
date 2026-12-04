@@ -165,7 +165,12 @@ public class NotaEntradaService {
 
     @Transactional
     public PreviaNotaEntradaResponse previa(Long org, NotaEntradaRequest req) {
-        return resumo(preparar(org, req, null));
+        return previa(org, req, null);
+    }
+
+    @Transactional
+    public PreviaNotaEntradaResponse previa(Long org, NotaEntradaRequest req, Long ignorarId) {
+        return resumo(preparar(org, req, ignorarId));
     }
 
     @Transactional
@@ -344,6 +349,18 @@ public class NotaEntradaService {
         }
     }
 
+    public static void validarDataChegada(LocalDate chegada, LocalDate emissao, LocalDate hoje) {
+        if (chegada == null) {
+            return;
+        }
+        if (chegada.isBefore(emissao)) {
+            throw new ConflitoException("A chegada não pode ser anterior à emissão.");
+        }
+        if (chegada.isAfter(hoje)) {
+            throw new ConflitoException("A data de chegada não pode ser futura.");
+        }
+    }
+
     private NotaEntrada preparar(Long org, NotaEntradaRequest req, Long ignorarId) {
         return preparar(org, req, ignorarId, 6);
     }
@@ -386,8 +403,7 @@ public class NotaEntradaService {
         LocalDate hoje = LocalDate.now();
         LocalDate emissao = req.dataEmissao() == null ? hoje : req.dataEmissao();
         validarDataEmissao(emissao, hoje);
-        if (req.dataChegada() != null && req.dataChegada().isBefore(emissao))
-            throw new ConflitoException("A chegada não pode ser anterior à emissão.");
+        validarDataChegada(req.dataChegada(), emissao, hoje);
         nota.setDataEmissao(emissao); nota.setDataChegada(req.dataChegada());
         nota.setTipoFrete(req.tipoFrete() == null ? TipoFrete.CIF : req.tipoFrete());
         nota.setValorFrete(exato(nz(req.valorFrete()), 19));
@@ -472,7 +488,9 @@ public class NotaEntradaService {
         if (nota.getSituacao() != SituacaoNota.PENDENTE)
             throw new ConflitoException("Apenas notas pendentes podem ser confirmadas. Consulte o documento existente.");
         if (versao != null) NotaEntradaHttpVersion.exigir(nota, versao);
-        validarDataEmissao(nota.getDataEmissao(), LocalDate.now());
+        LocalDate hoje = LocalDate.now();
+        validarDataEmissao(nota.getDataEmissao(), hoje);
+        validarDataChegada(nota.getDataChegada(), nota.getDataEmissao(), hoje);
         exigirCronogramaSalvo(nota);
         // Mesmo ordenamento em todos os documentos; locks duram ate o commit.
         if (organizacaoId != null) estoqueService.bloquearProdutos(organizacaoId,

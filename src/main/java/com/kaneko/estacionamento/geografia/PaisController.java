@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -45,17 +46,20 @@ public class PaisController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("@rbacGuard.hasRoleAdmin(authentication)")
     public PaisResponse criar(@Valid @RequestBody PaisRequest req) {
         return PaisResponse.from(service.criar(req));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@rbacGuard.hasRoleAdmin(authentication)")
     public PaisResponse atualizar(@PathVariable Long id, @Valid @RequestBody PaisRequest req) {
         return PaisResponse.from(service.atualizar(id, req));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@rbacGuard.hasRoleAdmin(authentication)")
     public void excluir(@PathVariable Long id) {
         service.excluir(id);
     }

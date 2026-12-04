@@ -7,7 +7,8 @@ public final class CnpjDigitosVerificadores {
     private CnpjDigitosVerificadores() {}
 
     public static boolean validos(String cnpj) {
-        if (!cnpj.matches("[A-Z0-9]{12}[0-9]{2}")) return false;
+        if (cnpj == null || !cnpj.matches("[A-Z0-9]{12}[0-9]{2}")) return false;
+        if (cnpj.chars().distinct().count() == 1) return false;
         for (int tamanho = 12; tamanho <= 13; tamanho++) {
             int soma = 0;
             for (int i = 0; i < tamanho; i++) {

@@ -188,4 +188,15 @@ class NotaSaidaControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void rejeitaDataEmissaoFuturaCom409() throws Exception {
+        String amanha = java.time.LocalDate.now().plusDays(1).toString();
+        String json = "{ \"numero\": \"VDFUT\", \"clienteId\": " + clienteId
+                + ", \"dataEmissao\": \"" + amanha + "\", \"itens\": [ { \"produtoId\": "
+                + produtoId + ", \"quantidade\": 1, \"valorUnitario\": 8.00 } ] }";
+        mvc.perform(post("/api/notas-saida")
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isConflict());
+    }
 }

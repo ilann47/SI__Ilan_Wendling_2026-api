@@ -205,6 +205,22 @@ class InstalacoesPatioTest {
 
         mvc.perform(get("/api/patios/{id}", targetId).header("Authorization", tokenAdmin))
                 .andExpect(status().isNotFound());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/patios/{id}", targetId).header("Authorization", tokenAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Sabotagem\",\"capacidadeVagas\":10,\"ativo\":false}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/patios/{id}", targetId).header("Authorization", tokenAdmin))
+                .andExpect(status().isNotFound());
+
+        // JWT contextual nao pode acessar o endpoint legado /api/patios
+        mvc.perform(get("/api/patios").header("Authorization", tokenContextual))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/patios").header("Authorization", tokenContextual)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Patio Via Contextual\",\"capacidadeVagas\":10}"))
+                .andExpect(status().isForbidden());
 
         String legado = mvc.perform(post("/api/patios").header("Authorization", tokenAdmin)
                         .contentType(MediaType.APPLICATION_JSON)

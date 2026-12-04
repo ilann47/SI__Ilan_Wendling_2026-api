@@ -4,12 +4,14 @@ import com.kaneko.estacionamento.common.security.ContextoAutenticadoService;
 import com.kaneko.estacionamento.common.security.ContextoOrganizacao;
 import com.kaneko.estacionamento.common.security.JwtService;
 import com.kaneko.estacionamento.common.security.UsuarioAutenticado;
+import com.kaneko.estacionamento.membership.dto.AlterarMinhaSenhaRequest;
 import com.kaneko.estacionamento.membership.dto.MeResponse;
 import com.kaneko.estacionamento.membership.dto.OrganizacaoAcessivelResponse;
 import com.kaneko.estacionamento.membership.dto.OrganizacaoPropriaResponse;
 import com.kaneko.estacionamento.membership.dto.SelecionarOrganizacaoRequest;
 import com.kaneko.estacionamento.membership.dto.TokenContextoResponse;
 import com.kaneko.estacionamento.organizacao.dto.CriarOrganizacaoRequest;
+import com.kaneko.estacionamento.usuario.UsuarioService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -19,13 +21,15 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -36,19 +40,37 @@ public class MeController {
     private final ContextoAutenticadoService contextoService;
     private final JwtService jwtService;
     private final OrganizacaoSelfServiceService organizacaoSelfService;
+    private final UsuarioService usuarioService;
 
     public MeController(
             ContextoAutenticadoService contextoService,
             JwtService jwtService,
-            OrganizacaoSelfServiceService organizacaoSelfService) {
+            OrganizacaoSelfServiceService organizacaoSelfService,
+            UsuarioService usuarioService) {
         this.contextoService = contextoService;
         this.jwtService = jwtService;
         this.organizacaoSelfService = organizacaoSelfService;
+        this.usuarioService = usuarioService;
     }
 
     @GetMapping
     public MeResponse me(@AuthenticationPrincipal UsuarioAutenticado principal) {
         return MeResponse.from(principal);
+    }
+
+    @PostMapping("/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Alterar a propria senha",
+            description = "Permite que qualquer usuario autenticado altere sua propria senha validando a senha atual.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Senha alterada com sucesso"),
+            @ApiResponse(responseCode = "400", description = "Senha atual incorreta ou nova senha invalida"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
+    })
+    public void alterarMinhaSenha(
+            @AuthenticationPrincipal UsuarioAutenticado principal,
+            @Valid @RequestBody AlterarMinhaSenhaRequest request) {
+        usuarioService.alterarMinhaSenha(principal, request);
     }
 
     @GetMapping("/organizations")

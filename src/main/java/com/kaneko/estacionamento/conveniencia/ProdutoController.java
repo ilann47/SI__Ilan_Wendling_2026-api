@@ -52,8 +52,7 @@ public class ProdutoController {
     @PreAuthorize("@rbacGuard.hasPermissionInActiveContext('catalog:read', authentication)")
     public ResponseEntity<ProdutoResponse> buscar(
             @AuthenticationPrincipal UsuarioAutenticado principal, @PathVariable Long id) {
-        ProdutoResponse response = ProdutoResponse.from(
-                service.buscar(principal.organizacaoId(), id));
+        ProdutoResponse response = service.buscarResponse(principal.organizacaoId(), id);
         return ResponseEntity.ok().eTag(CatalogoConvenienciaHttpVersion.etag(response.version()))
                 .body(response);
     }
@@ -63,7 +62,7 @@ public class ProdutoController {
     public ResponseEntity<ProdutoResponse> criar(
             @AuthenticationPrincipal UsuarioAutenticado principal,
             @Valid @RequestBody ProdutoRequest req) {
-        ProdutoResponse response = ProdutoResponse.from(
+        ProdutoResponse response = service.paraResponse(
                 service.criar(principal.organizacaoId(), req));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .eTag(CatalogoConvenienciaHttpVersion.etag(response.version())).body(response);
@@ -76,7 +75,7 @@ public class ProdutoController {
             @PathVariable Long id,
             @RequestHeader(HttpHeaders.IF_MATCH) String ifMatch,
             @Valid @RequestBody ProdutoRequest req) {
-        ProdutoResponse response = ProdutoResponse.from(service.atualizar(
+        ProdutoResponse response = service.paraResponse(service.atualizar(
                 principal.organizacaoId(), id,
                 CatalogoConvenienciaHttpVersion.extrair(ifMatch), req));
         return ResponseEntity.ok().eTag(CatalogoConvenienciaHttpVersion.etag(response.version()))

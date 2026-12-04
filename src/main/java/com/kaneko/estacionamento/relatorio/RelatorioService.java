@@ -1,20 +1,24 @@
 package com.kaneko.estacionamento.relatorio;
 
 import com.kaneko.estacionamento.common.exception.ConflitoException;
+import com.kaneko.estacionamento.common.util.MilionesimosConverter;
+import com.kaneko.estacionamento.estoque.EstoqueMinimoTenantView;
+import com.kaneko.estacionamento.estoque.SaldoEstoqueRepository;
+import com.kaneko.estacionamento.financeiro.BaixaFinanceiraRepository;
 import com.kaneko.estacionamento.financeiro.ContaPagar;
 import com.kaneko.estacionamento.financeiro.ContaPagarRepository;
 import com.kaneko.estacionamento.financeiro.ContaReceber;
 import com.kaneko.estacionamento.financeiro.ContaReceberRepository;
 import com.kaneko.estacionamento.financeiro.SituacaoContaPagar;
 import com.kaneko.estacionamento.financeiro.SituacaoContaReceber;
-import com.kaneko.estacionamento.estoque.EstoqueMinimoTenantView;
-import com.kaneko.estacionamento.estoque.SaldoEstoqueRepository;
 import com.kaneko.estacionamento.fiscal.NotaSaida;
 import com.kaneko.estacionamento.fiscal.NotaSaidaRepository;
 import com.kaneko.estacionamento.fiscal.NotaServico;
 import com.kaneko.estacionamento.fiscal.NotaServicoRepository;
 import com.kaneko.estacionamento.fiscal.SituacaoNota;
 import com.kaneko.estacionamento.fiscal.SituacaoNotaServico;
+import com.kaneko.estacionamento.organizacao.Organizacao;
+import com.kaneko.estacionamento.organizacao.OrganizacaoRepository;
 import com.kaneko.estacionamento.patio.Mensalista;
 import com.kaneko.estacionamento.patio.MensalistaRepository;
 import com.kaneko.estacionamento.patio.Movimentacao;
@@ -28,6 +32,7 @@ import com.kaneko.estacionamento.relatorio.dto.FaturamentoDiaResponse;
 import com.kaneko.estacionamento.relatorio.dto.MensalistasAtivosResponse;
 import com.kaneko.estacionamento.relatorio.dto.PatioAtualResponse;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -47,7 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class RelatorioService {
 
-    private static final ZoneId FUSO = ZoneId.of("America/Sao_Paulo");
+    private static final ZoneId FUSO_PADRAO = ZoneId.of("America/Sao_Paulo");
     private static final List<SituacaoContaPagar> ABERTAS_PAGAR =
             List.of(SituacaoContaPagar.PENDENTE, SituacaoContaPagar.PARCIAL);
     private static final List<SituacaoContaReceber> ABERTAS_RECEBER =
@@ -57,24 +62,30 @@ public class RelatorioService {
     private final NotaSaidaRepository notaSaidaRepository;
     private final NotaServicoRepository notaServicoRepository;
     private final ContaReceberRepository contaReceberRepository;
+    private final BaixaFinanceiraRepository baixaFinanceiraRepository;
     private final ContaPagarRepository contaPagarRepository;
     private final MensalistaRepository mensalistaRepository;
     private final SaldoEstoqueRepository saldoEstoqueRepository;
+    private final OrganizacaoRepository organizacaoRepository;
 
     public RelatorioService(MovimentacaoRepository movimentacaoRepository,
                             NotaSaidaRepository notaSaidaRepository,
                             NotaServicoRepository notaServicoRepository,
                             ContaReceberRepository contaReceberRepository,
+                            BaixaFinanceiraRepository baixaFinanceiraRepository,
                             ContaPagarRepository contaPagarRepository,
                             MensalistaRepository mensalistaRepository,
-                            SaldoEstoqueRepository saldoEstoqueRepository) {
+                            SaldoEstoqueRepository saldoEstoqueRepository,
+                            OrganizacaoRepository organizacaoRepository) {
         this.movimentacaoRepository = movimentacaoRepository;
         this.notaSaidaRepository = notaSaidaRepository;
         this.notaServicoRepository = notaServicoRepository;
         this.contaReceberRepository = contaReceberRepository;
+        this.baixaFinanceiraRepository = baixaFinanceiraRepository;
         this.contaPagarRepository = contaPagarRepository;
         this.mensalistaRepository = mensalistaRepository;
         this.saldoEstoqueRepository = saldoEstoqueRepository;
+        this.organizacaoRepository = organizacaoRepository;
     }
 
     /** 4.26 — Patio atual. */
@@ -102,8 +113,9 @@ public class RelatorioService {
     /** 4.27 — Faturamento do dia/periodo. */
     public FaturamentoDiaResponse faturamento(Long organizacaoId, LocalDate inicio, LocalDate fim) {
         validarPeriodo(inicio, fim);
-        OffsetDateTime ini = inicio.atStartOfDay(FUSO).toOffsetDateTime();
-        OffsetDateTime fimDia = fim.atTime(LocalTime.MAX).atZone(FUSO).toOffsetDateTime();
+        ZoneId fuso = resolverFuso(organizacaoId);
+        OffsetDateTime ini = inicio.atStartOfDay(fuso).toOffsetDateTime();
+        OffsetDateTime fimDia = fim.atTime(LocalTime.MAX).atZone(fuso).toOffsetDateTime();
 
         List<Movimentacao> movimentos = organizacaoId == null
                 ? movimentacaoRepository.findByOrganizacaoIdIsNullAndStatusAndDataSaidaBetween(
@@ -129,12 +141,12 @@ public class RelatorioService {
         BigDecimal servicos = notasServico.stream()
                 .map(NotaServico::getValorTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        List<ContaReceber> contasRecebidas = organizacaoId == null
-                ? contaReceberRepository.findByOrganizacaoIdIsNullAndDataRecebimentoBetween(inicio, fim)
-                : contaReceberRepository.findByOrganizacaoIdAndDataRecebimentoBetween(
-                        organizacaoId, inicio, fim);
-        BigDecimal recebimentos = contasRecebidas.stream()
-                .map(ContaReceber::getValorRecebido).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal recebimentosBaixasMicros = nz(baixaFinanceiraRepository
+                .somarRecebimentosMicrosNoIntervalo(organizacaoId, ini, fimDia));
+        BigDecimal recebimentosLegadosMicros = nz(contaReceberRepository
+                .somarRecebimentosLegadosMicrosSemBaixaNoIntervalo(organizacaoId, inicio, fim));
+        BigDecimal recebimentos = recebimentosBaixasMicros.add(recebimentosLegadosMicros)
+                .movePointLeft(MilionesimosConverter.ESCALA);
 
         BigDecimal totalFaturado = estacionamento.add(vendas).add(servicos);
         return new FaturamentoDiaResponse(inicio, fim, estacionamento, vendas, servicos,
@@ -144,7 +156,7 @@ public class RelatorioService {
     /** 4.28 — Contas a vencer (a pagar e a receber em aberto). */
     public ContasAVencerResponse contasAVencer(Long organizacaoId, LocalDate inicio, LocalDate fim) {
         validarPeriodo(inicio, fim);
-        LocalDate hoje = LocalDate.now();
+        LocalDate hoje = LocalDate.now(resolverFuso(organizacaoId));
 
         List<ContasAVencerResponse.Titulo> aPagar = new ArrayList<>();
         List<ContaPagar> contasPagar = organizacaoId == null
@@ -210,6 +222,23 @@ public class RelatorioService {
         BigDecimal receita = ativos.stream()
                 .map(Mensalista::getValorMensal).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new MensalistasAtivosResponse(itens.size(), receita, itens);
+    }
+
+    private ZoneId resolverFuso(Long organizacaoId) {
+        if (organizacaoId == null) {
+            return FUSO_PADRAO;
+        }
+        return organizacaoRepository.findById(organizacaoId)
+                .map(Organizacao::getFusoHorario)
+                .filter(tz -> tz != null && !tz.isBlank())
+                .map(tz -> {
+                    try {
+                        return ZoneId.of(tz.trim());
+                    } catch (DateTimeException ex) {
+                        return FUSO_PADRAO;
+                    }
+                })
+                .orElse(FUSO_PADRAO);
     }
 
     private void validarPeriodo(LocalDate inicio, LocalDate fim) {

@@ -40,11 +40,12 @@ public class VeiculoService {
     @Transactional(readOnly = true)
     public Page<VeiculoResponse> listar(Long organizacaoId, String placa, Long clienteId,
             Boolean ativo, Pageable pageable) {
+        String filtroPlaca = placa != null && !placa.isBlank() ? normalizarFiltroPlaca(placa) : placa;
         Specification<Veiculo> filtro = FiltroSpecs.todos(
                 organizacaoId == null
                         ? (root, query, cb) -> cb.isNull(root.get("organizacaoId"))
                         : FiltroSpecs.igual("organizacaoId", organizacaoId),
-                FiltroSpecs.contemIgnoreCase("placa", placa),
+                FiltroSpecs.contemIgnoreCase("placa", filtroPlaca),
                 FiltroSpecs.fkId("cliente", clienteId),
                 FiltroSpecs.igual("ativo", ativo));
         return repository.findAll(filtro, pageable).map(VeiculoResponse::from);
@@ -114,7 +115,12 @@ public class VeiculoService {
     }
 
     private String normalizarPlaca(String placa) {
-        return placa.trim().toUpperCase();
+        return PatioPlaca.obrigatoria(placa);
+    }
+
+    private static String normalizarFiltroPlaca(String placa) {
+        String limpa = placa.trim().toUpperCase(java.util.Locale.ROOT);
+        return limpa.matches("[A-Z]{3}-[0-9][A-Z0-9][0-9]{2}") ? limpa.replace("-", "") : limpa;
     }
 
     private Cliente buscarCliente(Long organizacaoId, Long clienteId) {

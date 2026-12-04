@@ -1,17 +1,8 @@
--- Corte explícito e restrito ao PostgreSQL local de teste. Flyway aplica a
--- migração em uma transação: sem CASCADE, sem UPDATE e sem reprocessar documentos.
+-- Conversão canônica para persistência inteira em milionésimos: entrada, estoque e contas a pagar.
+-- Flyway aplica a migração em uma transação: sem CASCADE, sem UPDATE e sem reprocessar documentos.
 -- A fonte é o inteiro já gravado, ou a conversão exata do valor histórico salvo.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
-
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-       OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'Corte V96 permitido somente no PostgreSQL de teste local (127.0.0.1).';
-    END IF;
-END;
-$$;
 
 -- O gatilho permanece ativo; remove-se apenas a lista UPDATE OF durante a
 -- troca de representação, para não bloquear a alteração de tipo da coluna.

@@ -43,7 +43,7 @@ public class PatioService {
 
     @Transactional(readOnly = true)
     public Patio buscar(Long id) {
-        return repository.findById(id)
+        return repository.findByIdAndOrganizacaoIdIsNull(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Patio", id));
     }
 

@@ -1,17 +1,8 @@
--- Corte destrutivo restrito ao schema público do PostgreSQL fiscal local de teste.
+-- Remove a estrutura legada de despesas avulsas e atualiza os guards de fornecedor.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
 
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-        OR current_schema() IS DISTINCT FROM 'public'
-        OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'V105 restrita ao schema publico do banco fiscal local de teste';
-    END IF;
-END $$;
-
-CREATE OR REPLACE FUNCTION public.validar_fornecedor_historico_em_consumer()
+CREATE OR REPLACE FUNCTION validar_fornecedor_historico_em_consumer()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -24,7 +15,7 @@ BEGIN
     END IF;
 
     SELECT organizacao_id INTO owner_fornecedor
-    FROM public.fornecedor
+    FROM fornecedor
     WHERE id = NEW.fornecedor_id;
 
     nome_constraint := CASE TG_TABLE_NAME
@@ -42,16 +33,16 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.impedir_backfill_parcial_fornecedor()
+CREATE OR REPLACE FUNCTION impedir_backfill_parcial_fornecedor()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
     IF OLD.organizacao_id IS NULL AND NEW.organizacao_id IS NOT NULL
        AND (
-           EXISTS (SELECT 1 FROM public.nota_entrada WHERE fornecedor_id = OLD.id)
-           OR EXISTS (SELECT 1 FROM public.conta_pagar WHERE fornecedor_id = OLD.id)
-           OR EXISTS (SELECT 1 FROM public.produto_fornecedor WHERE fornecedor_id = OLD.id)
+           EXISTS (SELECT 1 FROM nota_entrada WHERE fornecedor_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM conta_pagar WHERE fornecedor_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM produto_fornecedor WHERE fornecedor_id = OLD.id)
        ) THEN
         RAISE EXCEPTION 'backfill do fornecedor exige migracao atomica do grafo [ck_fornecedor_backfill_dependencias]'
             USING ERRCODE = '23514', CONSTRAINT = 'ck_fornecedor_backfill_dependencias';
@@ -60,6 +51,6 @@ BEGIN
 END;
 $$;
 
-DROP TABLE public.contas_pagar_avulsa RESTRICT;
-DROP FUNCTION public.impedir_owner_despesa_avulsa_v62() RESTRICT;
-DROP FUNCTION public.validar_despesa_avulsa_owner_v62() RESTRICT;
+DROP TABLE contas_pagar_avulsa RESTRICT;
+DROP FUNCTION impedir_owner_despesa_avulsa_v62() RESTRICT;
+DROP FUNCTION validar_despesa_avulsa_owner_v62() RESTRICT;

@@ -15,13 +15,17 @@ public final class FiltroSpecs {
     private FiltroSpecs() {
     }
 
-    /** Casa quando o campo textual contem o valor (case-insensitive). */
+    /** Casa quando o campo textual contem o valor (case-insensitive), escapando coringas SQL. */
     public static <T> Specification<T> contemIgnoreCase(String campo, String valor) {
         if (valor == null || valor.isBlank()) {
             return null;
         }
-        String termo = "%" + valor.trim().toLowerCase(Locale.ROOT) + "%";
-        return (root, query, cb) -> cb.like(cb.lower(root.get(campo)), termo);
+        String escapado = valor.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        String termo = "%" + escapado + "%";
+        return (root, query, cb) -> cb.like(cb.lower(root.get(campo)), termo, '\\');
     }
 
     /** Igualdade exata (usado para enums, boolean de situacao, etc.). */

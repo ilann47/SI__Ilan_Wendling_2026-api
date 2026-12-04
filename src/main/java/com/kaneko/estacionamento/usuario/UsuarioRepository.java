@@ -1,6 +1,9 @@
 package com.kaneko.estacionamento.usuario;
 
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -10,6 +13,10 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
  */
 public interface UsuarioRepository extends JpaRepository<Usuario, Long>,
         JpaSpecificationExecutor<Usuario> {
+
+    @Override
+    @EntityGraph(attributePaths = "funcionario")
+    Page<Usuario> findAll(Specification<Usuario> spec, Pageable pageable);
 
     Optional<Usuario> findByLoginIgnoreCase(String login);
 

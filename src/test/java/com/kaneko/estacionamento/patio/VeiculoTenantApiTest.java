@@ -54,9 +54,14 @@ class VeiculoTenantApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(veiculoA))
-                .andExpect(jsonPath("$.content[0].placa").value("ABC-1D23"))
+                .andExpect(jsonPath("$.content[0].placa").value("ABC1D23"))
                 .andExpect(jsonPath("$.content[0].organizacaoId")
                         .value(tenantA.organizacaoId()));
+        mvc.perform(post("/api/veiculos")
+                        .header("Authorization", tenantA.tokenContextual())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"placa\":\"ABC1D23\",\"clienteId\":" + clienteA + "}"))
+                .andExpect(status().isConflict());
     }
 
     @Test

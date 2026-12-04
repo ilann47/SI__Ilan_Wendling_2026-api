@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Endpoint de autenticacao ({@code /api/auth}). Valida as credenciais com BCrypt
- * e emite um token JWT.
+ * em tempo constante, aplica rate limiting e emite um token JWT.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -35,24 +36,32 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final CadastroContaService cadastroContaService;
+    private final AuthRateLimiter rateLimiter;
+    private final String dummyPasswordHash;
 
     public AuthController(UsuarioRepository usuarioRepository,
                           PasswordEncoder passwordEncoder,
                           JwtService jwtService,
-                          CadastroContaService cadastroContaService) {
+                          CadastroContaService cadastroContaService,
+                          AuthRateLimiter rateLimiter) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.cadastroContaService = cadastroContaService;
+        this.rateLimiter = rateLimiter;
+        this.dummyPasswordHash = passwordEncoder.encode("kaneko-dummy-password-timing-mitigation");
     }
 
     @PostMapping("/login")
     @Transactional(readOnly = true)
-    public LoginResponse login(@Valid @RequestBody LoginRequest req) {
+    public LoginResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest httpRequest) {
+        rateLimiter.verificarLogin(httpRequest, req.login());
         Usuario usuario = usuarioRepository.findByLoginIgnoreCase(req.login().trim())
                 .filter(Usuario::getAtivo)
-                .orElseThrow(() -> new AutenticacaoException("Login ou senha inválidos."));
-        if (!passwordEncoder.matches(req.senha(), usuario.getSenha())) {
+                .orElse(null);
+        String hashReferencia = usuario != null ? usuario.getSenha() : dummyPasswordHash;
+        boolean senhaValida = passwordEncoder.matches(req.senha(), hashReferencia);
+        if (usuario == null || !senhaValida) {
             throw new AutenticacaoException("Login ou senha inválidos.");
         }
         String token = jwtService.gerarToken(usuario);
@@ -65,10 +74,13 @@ public class AuthController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Conta criada e autenticada"),
             @ApiResponse(responseCode = "400", description = "Payload invalido ou com campos nao permitidos"),
-            @ApiResponse(responseCode = "409", description = "Login ou e-mail ja cadastrado")
+            @ApiResponse(responseCode = "409", description = "Login ou e-mail ja cadastrado"),
+            @ApiResponse(responseCode = "429", description = "Limite de tentativas excedido")
     })
     public ResponseEntity<CadastroContaResponse> cadastrar(
-            @Valid @RequestBody CadastroContaRequest request) {
+            @Valid @RequestBody CadastroContaRequest request,
+            HttpServletRequest httpRequest) {
+        rateLimiter.verificarCadastro(httpRequest, request.getLogin());
         Usuario usuario = cadastroContaService.cadastrar(request);
         String token = jwtService.gerarToken(usuario);
         CadastroContaResponse response = new CadastroContaResponse(

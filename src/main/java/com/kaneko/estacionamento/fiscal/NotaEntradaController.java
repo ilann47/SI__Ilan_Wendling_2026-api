@@ -125,8 +125,9 @@ public class NotaEntradaController {
     @PostMapping("/previa")
     @PreAuthorize("@rbacGuard.hasPermissionInActiveContext('fiscal:manage', authentication)")
     public PreviaNotaEntradaResponse previa(@AuthenticationPrincipal UsuarioAutenticado principal,
+            @RequestParam(required = false) Long ignorarId,
             @Valid @RequestBody NotaEntradaRequest req, Authentication authentication) {
-        return service.previa(org(principal), req);
+        return service.previa(org(principal), req, ignorarId);
     }
 
     @PostMapping("/{id}/previa")
