@@ -82,6 +82,13 @@ class NotaEntradaFluxoUnicoTenantApiTest {
                         .contentType(MediaType.APPLICATION_JSON).content(chegadaAnterior))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("A chegada não pode ser anterior à emissão."));
+        String chegadaFutura = corpo.formatted(fornecedorA, localA, hoje, hoje.plusDays(1), produtoA);
+        for (String rota : new String[]{"/api/notas-entrada/previa", "/api/notas-entrada"}) {
+            mvc.perform(post(rota).header(HttpHeaders.AUTHORIZATION, tenantA.tokenContextual())
+                            .contentType(MediaType.APPLICATION_JSON).content(chegadaFutura))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail").value("A data de chegada não pode ser futura."));
+        }
         assertThat(contar("nota_entrada")).isZero();
 
         String mesmaData = corpo.formatted(fornecedorA, localA, hoje, hoje, produtoA);
@@ -250,6 +257,10 @@ class NotaEntradaFluxoUnicoTenantApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content(inicial.replace("\"quantidade\":10","\"quantidade\":2")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.valorTotal").value(10))
                 .andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/notas-entrada/previa").param("ignorarId", Long.toString(id))
+                .header("Authorization",tenantA.tokenContextual())
+                .contentType(MediaType.APPLICATION_JSON).content(inicial.replace("\"quantidade\":10","\"quantidade\":4")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valorObrigacao").value(20));
         long versao=JsonPath.<Number>read(editada,"$.version").longValue();
         assertThat(versao).isPositive();
         mvc.perform(post("/api/notas-entrada/{id}/confirmacao",id).header("Authorization",tenantA.tokenContextual()))

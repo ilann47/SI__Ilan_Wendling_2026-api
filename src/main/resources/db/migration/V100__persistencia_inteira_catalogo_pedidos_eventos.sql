@@ -2,14 +2,6 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
 
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-        OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'V100 restrita ao banco fiscal local de teste';
-    END IF;
-END $$;
-
 -- O valor inteiro, quando presente, já é canônico na aplicação. Reaproveitar
 -- a coluna original conserva NOT NULL, CHECKs e defaults significativos.
 ALTER TABLE produto

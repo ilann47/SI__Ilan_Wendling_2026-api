@@ -11,30 +11,35 @@ acadêmico cuja documentação completa está em [`docs/especificacao/`](docs/es
 - **Cadastros** — geografia (país/estado/cidade), clientes, fornecedores (com
   e-mails e telefones), RH (cargos/funcionários), formas e condições de
   pagamento (parceladas).
-- **Conveniência** — categorias, marcas, unidades, serviços, produtos (estoque)
-  e o vínculo produto-fornecedor.
-- **Compras** — ordens versionadas, aprovação, cancelamento e recebimentos
-  parciais/completos integrados ao estoque e à Nota de Entrada.
-- **Vendas administrativas** — venda fora do PDV com baixa no razão, contas a
-  receber e vínculo opcional à Nota de Saída.
+- **Conveniência e Estoque** — categorias, marcas, unidades, serviços, produtos,
+  vínculo produto-fornecedor e razão canônico de estoque por local (com custo médio).
 - **Ordens de serviço** — contratação, execução, conclusão e cancelamento
   tenant-aware, com faturamento único por Nota de Serviço vinculada.
-- **Fiscal** — notas de **entrada** (compra: rateio de despesas, soma de estoque,
-  geração de contas a pagar), de **saída** (venda: baixa de estoque com validação,
-  geração de contas a receber) e de **serviço** (NFS-e com ISS).
-- **Financeiro** — contas a pagar, a receber e despesas avulsas, com baixa
-  parcial/total. Mensalidade do mensalista gerada como conta a receber.
+- **Fiscal** — notas de **entrada** (compra e importação/conciliação XML NF-e:
+  rateio de despesas, soma no razão de estoque, geração de contas a pagar), de
+  **saída** (venda direta: baixa no razão de estoque, geração de contas a receber)
+  e de **serviço** (NFS-e com ISS sobre base líquida e origens de pátio/OS).
+- **Financeiro** — contas a pagar e contas a receber (sem despesas avulsas legadas,
+  ordens de compra ou pedidos de venda administrativos, removidos do escopo), com
+  baixa parcial/total auditável e idempotente (`baixa_financeira`). Mensalidade do
+  mensalista gerada como conta a receber por competência.
+- **Caixa do Pátio** — abertura/fechamento de turno por pátio, entradas/saídas
+  operacionais, cobrança em centavos, sangria/suprimento em dinheiro, estadia de
+  evento e preparo automático de rascunho de NFS-e quando há tomador identificado.
 - **Relatórios** (`/api/relatorios`) — pátio atual, faturamento do dia/período,
   contas a vencer, estoque mínimo e mensalistas ativos.
 - **Filtros** — todas as listagens de cadastro aceitam filtros opcionais
   (por nome/documento/situação etc.) como query params.
-- **Segurança** — usuários (senha BCrypt) e autenticação JWT.
+- **Segurança** — usuários (senha BCrypt, troca da própria senha em
+  `POST /api/v1/me/password`, edição administrativa sem reenvio obrigatório de senha),
+  proteção contra timing oracle e rate limiting em `/api/auth/**`, e autenticação JWT.
 - **Organizações** (`/api/v1/organizations`) — fundação multiempresa com
   documento empresarial, moeda, fuso, região, plano e concorrência otimista.
 - **Membership** — vínculo temporal entre o `Usuario` global e organizações,
   seleção server-side do tenant ativo e emissão de JWT contextual revogável por versão.
-- **RBAC contextual** — papéis e permissões por organização, com concessão,
-  revogação imediata e bootstrap controlado do primeiro administrador do tenant.
+- **RBAC contextual** — papéis e permissões por organização, com listagem de
+  atribuições (`GET /api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments`),
+  concessão, revogação imediata e bootstrap controlado do primeiro administrador do tenant.
 - **Auditoria imutável** — trilha transacional append-only de Organização,
   Membership e RBAC, com ator, origem, trace, versões e snapshots redigidos.
 - **Instalações** (`POST /api/v1/parking-facilities`) — criação tenant-aware de
@@ -97,7 +102,7 @@ CREATE DATABASE estacionamento_kaneko_test;
 ```
 
 O schema é versionado e aplicado automaticamente pelo **Flyway** na subida por
-migrations incrementais em `src/main/resources/db/migration/` (`V1` a `V26`). O
+migrations incrementais unificadas em `src/main/resources/db/migration/` (`V1` a `V111`). O
 Hibernate roda em `ddl-auto=validate` — apenas confere o mapeamento contra o
 schema, nunca o altera.
 
@@ -120,8 +125,13 @@ Todas têm um valor padrão de desenvolvimento (nada é obrigatório para rodar 
 | `APP_JWT_AUDIENCE`     | `estacionamento-kaneko-api`     | Audiência esperada nos novos tokens          |
 | `APP_DEMO_DATA_ENABLED` | `false`                         | Cria o cenário local idempotente de eventos  |
 | `APP_INVENTORY_HOLD_MINUTES` | `15`                    | Duração de um hold de inventário              |
-| `APP_INVENTORY_EXPIRATION_ENABLED` | `true`              | Habilita o job interno de expiração           |
-| `APP_INVENTORY_EXPIRATION_SWEEP_MS` | `30000`             | Intervalo do job de expiração, em ms          |
+| `APP_INVENTORY_EXPIRATION_ENABLED` | `true`              | Habilita o job interno de expiração de holds  |
+| `APP_INVENTORY_EXPIRATION_SWEEP_MS` | `30000`             | Intervalo do job de expiração de holds, em ms |
+| `APP_ORDERS_EXPIRATION_ENABLED` | `true`                 | Habilita o job interno de expiração de pedidos |
+| `APP_ORDERS_EXPIRATION_SWEEP_MS` | `30000`               | Intervalo do job de expiração de pedidos, em ms |
+| `APP_AUTH_RATE_LIMIT_ENABLED` | `true`                   | Habilita rate limiting em `/api/auth/**`      |
+| `APP_AUTH_RATE_LIMIT_MAX_ATTEMPTS` | `10`                | Máximo de tentativas por janela em `/api/auth/**` |
+| `APP_AUTH_RATE_LIMIT_WINDOW_SECONDS` | `60`              | Janela deslizante do rate limiting, em segundos |
 
 ## Como executar
 
@@ -188,18 +198,13 @@ invalidam imediatamente os tokens contextuais anteriores.
 
 ## Testes
 
-Os cortes V96–V100 são **somente de teste**: entrada/estoque/pagar,
-saída/receber, serviços/ISS, financeiro/cadastros/pátio e comércio/eventos.
-O PostgreSQL guarda os valores operacionais em milionésimos inteiros e a API
-continua em unidades usuais. Não se recalculam documentos anteriores.
-Use `DB_HOST=127.0.0.1`, `DB_PORT=5433` e
-`DB_TEST_NAME=estacionamento_kaneko_fiscal_20261105_test` ao executar Maven.
-Os testes incluem `classpath:db/test-cutover`; a configuração normal do
-serviço não inclui esse caminho. Não use o artefato pós-corte com o esquema
-anterior nem habilite esse caminho em outro ambiente.
+Todas as migrations (`V1` a `V111`), incluindo a persistência inteira em
+milionésimos (`V96`–`V100`) e a remoção de despesas avulsas (`V105`), estão
+unificadas em `src/main/resources/db/migration/` e aplicam-se de forma limpa em
+qualquer banco PostgreSQL 17.
 
-Execute os testes de integração após definir o banco fiscal local acima
-(o Flyway aplica o schema):
+Execute a suíte apontando para o banco descartável de testes
+(`DB_HOST`, `DB_PORT`, `DB_TEST_NAME=estacionamento_kaneko_test`):
 
 ```bash
 ./mvnw test
@@ -221,12 +226,12 @@ pessoas/         cliente
 pagamento/       forma e condição de pagamento (parcelas)
 rh/              cargo, funcionário
 fornecedor/      fornecedor + e-mails/telefones
-patio/           veículo, tarifa, mensalista, movimentação (cálculo de tarifa)
+patio/           veículo, tarifa, mensalista, movimentação, colaboradores e caixa/turno do pátio
 conveniencia/    categoria, marca, unidade, serviço, produto, produto-fornecedor
-compras/         ordem de compra, itens, recebimentos e integração de estoque
-vendas/          venda administrativa, itens, estoque e contas a receber
-fiscal/          notas de entrada, saída e serviço (+ itens)
-financeiro/      contas a pagar, a receber e avulsas
+estoque/         locais, saldos, razão append-only e custo médio ponderado
+ordensservico/   ordens de serviço tenant-aware e geração de NFS-e vinculada
+fiscal/          notas de entrada (e importação XML), saída e serviço (+ itens e parcelas)
+financeiro/      contas a pagar, contas a receber e baixas financeiras idempotentes
 usuario/         cadastro de usuários
 organizacao/     tenant empresarial, lifecycle, ETag e If-Match
 membership/      vínculo usuário–organização, contexto autenticado e JWT contextual

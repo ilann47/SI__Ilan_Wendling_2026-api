@@ -115,6 +115,59 @@ class NotaServicoTenantApiTest {
     }
 
     @Test
+    void atualizaIdentificacaoEmNotaPendenteCalculaIssLiquidoEAceitaOrigemPatioDoTenant() throws Exception {
+        String criada = mvc.perform(post("/api/notas-servico")
+                        .header(HttpHeaders.AUTHORIZATION, fixture.tokenContextual())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"numero\":\"NFS-ORIG-1\",\"serie\":\"A\",\"modelo\":\"55\",\"clienteId\":" + clienteId
+                                + ",\"itens\":[{\"servicoId\":" + servicoId + ",\"quantidade\":1,\"valorUnitario\":100}]"
+                                + ",\"valorDesconto\":20,\"aliquotaIss\":5}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valorTotal").value(80))
+                .andExpect(jsonPath("$.valorIss").value(4))
+                .andReturn().getResponse().getContentAsString();
+        long id = JsonPath.<Number>read(criada, "$.id").longValue();
+
+        // Cria mensalista do mesmo cliente/tenant para vincular na atualizacao
+        String veiculoBody = mvc.perform(post("/api/veiculos")
+                        .header(HttpHeaders.AUTHORIZATION, fixture.tokenContextual())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"placa\":\"NFS-1A23\",\"clienteId\":" + clienteId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long veiculoId = JsonPath.<Number>read(veiculoBody, "$.id").longValue();
+
+        Cliente completo = clientes.findById(clienteId).orElseThrow();
+        completo.setEmail("nfse@example.test");
+        clientes.saveAndFlush(completo);
+
+        String mensBody = mvc.perform(post("/api/mensalistas")
+                        .header(HttpHeaders.AUTHORIZATION, fixture.tokenContextual())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clienteId\":" + clienteId + ",\"veiculoId\":" + veiculoId + ",\"valorMensal\":250}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long mensalistaId = JsonPath.<Number>read(mensBody, "$.id").longValue();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/notas-servico/{id}", id)
+                        .header(HttpHeaders.AUTHORIZATION, fixture.tokenContextual())
+                        .header(HttpHeaders.IF_MATCH, "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"numero\":\"NFS-EDITADA\",\"serie\":\"B\",\"modelo\":\"NFS\",\"clienteId\":" + clienteId
+                                + ",\"mensalistaId\":" + mensalistaId
+                                + ",\"itens\":[{\"servicoId\":" + servicoId + ",\"quantidade\":1,\"valorUnitario\":200}]"
+                                + ",\"valorDesconto\":50,\"aliquotaIss\":10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numero").value("NFS-EDITADA"))
+                .andExpect(jsonPath("$.serie").value("B"))
+                .andExpect(jsonPath("$.modelo").value("NFS"))
+                .andExpect(jsonPath("$.mensalistaId").value(mensalistaId))
+                .andExpect(jsonPath("$.valorTotal").value(150))
+                .andExpect(jsonPath("$.valorIss").value(15));
+    }
+
+    @Test
     void emiteExatamenteAsParcelasConferidasMesmoAposAlterarCondicao() throws Exception {
         var condicao = new CondicaoPagamento();
         condicao.setOrganizacaoId(fixture.organizacaoId());

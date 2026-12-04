@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * Condicao de pagamento (raiz do agregado) com suas {@link ParcelaCondicaoPagamento
@@ -50,6 +51,7 @@ public class CondicaoPagamento extends BaseEntity {
     @Convert(converter = MilionesimosConverter.class)
     private BigDecimal percentualDesconto = BigDecimal.ZERO;
 
+    @BatchSize(size = 50)
     @OneToMany(mappedBy = "condicaoPagamento", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ParcelaCondicaoPagamento> parcelas = new ArrayList<>();
 

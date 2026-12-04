@@ -76,7 +76,7 @@ public class FornecedorService {
 
     @Transactional
     public Fornecedor criar(Long organizacaoId, FornecedorRequest req) {
-        String documento = Documentos.soDigitos(req.documento());
+        String documento = Documentos.exigirDigitos(req.documento(), "documento", "Informe um documento válido.");
         if (repository.existeDocumento(organizacaoId, documento, null)) {
             throw new ConflitoException("Ja existe um fornecedor cadastrado com este documento.");
         }
@@ -91,7 +91,7 @@ public class FornecedorService {
     @Transactional
     public Fornecedor atualizar(Long organizacaoId, Long id, FornecedorRequest req) {
         Fornecedor fornecedor = buscar(organizacaoId, id);
-        String documento = Documentos.soDigitos(req.documento());
+        String documento = Documentos.exigirDigitos(req.documento(), "documento", "Informe um documento válido.");
         if (repository.existeDocumento(organizacaoId, documento, id)) {
             throw new ConflitoException("Ja existe um fornecedor cadastrado com este documento.");
         }

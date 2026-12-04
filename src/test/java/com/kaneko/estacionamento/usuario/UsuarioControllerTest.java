@@ -94,6 +94,44 @@ class UsuarioControllerTest {
     }
 
     @Test
+    void atualizaUsuarioPreservandoSenhaQuandoOmitidaOuEmBrancoEControlaAtivo() throws Exception {
+        Number id = criar("oper_preserve");
+
+        // Sem campo senha e desativando o usuario
+        mvc.perform(put("/api/usuarios/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"nome\": \"Sem Trocar Senha\", \"login\": \"oper_preserve\", \"perfil\": \"OPERADOR\", \"ativo\": false }"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nome").value("Sem Trocar Senha"))
+                .andExpect(jsonPath("$.ativo").value(false));
+
+        // Inativo nao faz login
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"login\": \"oper_preserve\", \"senha\": \"segredo123\" }"))
+                .andExpect(status().isUnauthorized());
+
+        // Reativa com senha em branco preservando a senha original
+        mvc.perform(put("/api/usuarios/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"nome\": \"Reativado\", \"login\": \"oper_preserve\", \"senha\": \"   \", \"perfil\": \"OPERADOR\", \"ativo\": true }"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativo").value(true));
+
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"login\": \"oper_preserve\", \"senha\": \"segredo123\" }"))
+                .andExpect(status().isOk());
+
+        // Senha nao vazia mas curta demais retorna 400
+        mvc.perform(put("/api/usuarios/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"nome\": \"Reativado\", \"login\": \"oper_preserve\", \"senha\": \"123\", \"perfil\": \"OPERADOR\" }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erros.senha").exists());
+    }
+
+    @Test
     void excluiUsuarioEdepoisRetorna404() throws Exception {
         Number id = criar("temp");
         mvc.perform(delete("/api/usuarios/" + id)).andExpect(status().isNoContent());

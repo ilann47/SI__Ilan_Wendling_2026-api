@@ -3,6 +3,7 @@ package com.kaneko.estacionamento.common.web;
 import com.kaneko.estacionamento.common.exception.AutenticacaoException;
 import com.kaneko.estacionamento.common.exception.CampoInvalidoException;
 import com.kaneko.estacionamento.common.exception.ConflitoException;
+import com.kaneko.estacionamento.common.exception.RateLimitExceededException;
 import com.kaneko.estacionamento.common.exception.RecursoNaoEncontradoException;
 import jakarta.validation.ConstraintViolationException;
 import java.util.LinkedHashMap;
@@ -12,20 +13,23 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
-import org.springframework.validation.FieldError;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
-import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -52,6 +56,14 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AutenticacaoException.class)
     public ProblemDetail handleAutenticacao(AutenticacaoException ex) {
         return problem(HttpStatus.UNAUTHORIZED, "Nao autenticado", ex.getMessage());
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ProblemDetail> handleRateLimit(RateLimitExceededException ex) {
+        ProblemDetail pd = problem(HttpStatus.TOO_MANY_REQUESTS, "Muitas requisicoes", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+                .body(pd);
     }
 
     @ExceptionHandler(ConflitoException.class)
@@ -98,6 +110,14 @@ public class ApiExceptionHandler {
         ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "Requisicao invalida",
                 "Ha campos invalidos na requisicao.");
         pd.setProperty("erros", Map.of(ex.campo(), ex.getMessage()));
+        return pd;
+    }
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ProblemDetail handlePropriedadeOrdenacaoInvalida(PropertyReferenceException ex) {
+        ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "Requisicao invalida",
+                "A propriedade de ordenacao '" + ex.getPropertyName() + "' nao e valida para este recurso.");
+        pd.setProperty("erros", Map.of("sort", "Propriedade '" + ex.getPropertyName() + "' inválida."));
         return pd;
     }
 

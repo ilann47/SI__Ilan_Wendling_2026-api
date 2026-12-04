@@ -224,6 +224,9 @@ public class NotaSaidaService {
         }
 
         LocalDate emissao = req.dataEmissao() != null ? req.dataEmissao() : LocalDate.now();
+        if (emissao.isAfter(LocalDate.now())) {
+            throw new ConflitoException("A data de emissão não pode ser futura.");
+        }
         nota.setDataEmissao(emissao);
         if (req.dataSaida() != null && req.dataSaida().isBefore(emissao)) {
             throw new ConflitoException("A data de saída não pode ser anterior à emissão.");

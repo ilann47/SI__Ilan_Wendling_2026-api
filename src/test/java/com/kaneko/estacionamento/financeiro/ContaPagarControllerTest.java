@@ -6,8 +6,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.kaneko.estacionamento.fiscal.NotaEntrada;
+import com.kaneko.estacionamento.fiscal.NotaEntradaRepository;
 import com.kaneko.estacionamento.fornecedor.Fornecedor;
 import com.kaneko.estacionamento.fornecedor.FornecedorRepository;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,15 +34,21 @@ class ContaPagarControllerTest {
     private MockMvc mvc;
     @Autowired
     private FornecedorRepository fornecedorRepository;
+    @Autowired
+    private NotaEntradaRepository notaEntradaRepository;
+    @Autowired
+    private ContaPagarRepository contaPagarRepository;
 
+    private Fornecedor fornecedor;
     private Long fornecedorId;
 
     @BeforeEach
     void setup() {
-        Fornecedor fornecedor = new Fornecedor();
+        fornecedor = new Fornecedor();
         fornecedor.setNome("Fornecedor Z");
         fornecedor.setDocumento("99888777000166");
-        fornecedorId = fornecedorRepository.save(fornecedor).getId();
+        fornecedor = fornecedorRepository.save(fornecedor);
+        fornecedorId = fornecedor.getId();
     }
 
     private Number criar(String valorOriginal) throws Exception {
@@ -155,6 +165,42 @@ class ContaPagarControllerTest {
     @Test
     void retorna404QuandoNaoEncontrado() throws Exception {
         mvc.perform(get("/api/contas-pagar/999999")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void expoeNumeroModeloESerieDaNotaDeEntradaNaListagemEDetalhe() throws Exception {
+        NotaEntrada nota = new NotaEntrada();
+        nota.setFornecedor(fornecedor);
+        nota.setNumero("123");
+        nota.setModelo("55");
+        nota.setSerie("1");
+        nota.setDataEmissao(LocalDate.of(2026, 11, 20));
+        nota = notaEntradaRepository.saveAndFlush(nota);
+
+        ContaPagar conta = new ContaPagar();
+        conta.setFornecedor(fornecedor);
+        conta.setNotaEntrada(nota);
+        conta.setNumeroParcela(1);
+        conta.setTotalParcelas(2);
+        conta.setValorOriginal(new BigDecimal("250.00"));
+        conta.setValorTotal(new BigDecimal("250.00"));
+        conta.setDataEmissao(LocalDate.of(2026, 11, 20));
+        conta.setDataVencimento(LocalDate.of(2026, 12, 20));
+        conta = contaPagarRepository.saveAndFlush(conta);
+
+        mvc.perform(get("/api/contas-pagar").param("origem", "NOTA_ENTRADA"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].notaEntradaId").value(nota.getId()))
+                .andExpect(jsonPath("$.content[0].notaEntradaNumero").value("123"))
+                .andExpect(jsonPath("$.content[0].notaEntradaModelo").value("55"))
+                .andExpect(jsonPath("$.content[0].notaEntradaSerie").value("1"));
+
+        mvc.perform(get("/api/contas-pagar/" + conta.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notaEntradaNumero").value("123"))
+                .andExpect(jsonPath("$.notaEntradaModelo").value("55"))
+                .andExpect(jsonPath("$.notaEntradaSerie").value("1"));
     }
 
     @Test

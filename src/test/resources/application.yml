@@ -12,7 +12,7 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration,classpath:db/test-cutover
+    locations: classpath:db/migration
 
   jpa:
     hibernate:
@@ -39,3 +39,8 @@ app:
   inventory:
     hold-duration-minutes: 15
     expiration-enabled: false
+  orders:
+    expiration-enabled: false
+  auth:
+    rate-limit:
+      enabled: false

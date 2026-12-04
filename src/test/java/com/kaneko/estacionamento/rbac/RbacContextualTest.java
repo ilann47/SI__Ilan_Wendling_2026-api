@@ -142,6 +142,16 @@ class RbacContextualTest {
                 .andReturn().getResponse().getContentAsString();
         long assignmentId = ((Number) JsonPath.read(body, "$.id")).longValue();
 
+        mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments",
+                        organizacaoId, membershipOperador)
+                        .header("Authorization", adminContextual))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(assignmentId))
+                .andExpect(jsonPath("$[0].roleCode").value("ADMIN_ORGANIZACAO"))
+                .andExpect(jsonPath("$[0].version").value(0))
+                .andExpect(jsonPath("$[0].revokedAt").doesNotExist());
+
         mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}",
                         organizacaoId, membershipOperador).header("Authorization", operadorContextual))
                 .andExpect(status().isOk());
@@ -152,6 +162,25 @@ class RbacContextualTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Acesso administrativo removido\"}"))
                 .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments",
+                        organizacaoId, membershipOperador)
+                        .header("Authorization", adminContextual))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(assignmentId))
+                .andExpect(jsonPath("$[0].version").value(1))
+                .andExpect(jsonPath("$[0].revokedAt").isNotEmpty());
+
+        mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments",
+                        organizacaoId, 999999L)
+                        .header("Authorization", adminContextual))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}/role-assignments",
+                        organizacaoId, membershipOperador)
+                        .header("Authorization", operadorContextual))
+                .andExpect(status().isForbidden());
 
         mvc.perform(get("/api/v1/organizations/{organizationId}/memberships/{membershipId}",
                         organizacaoId, membershipOperador).header("Authorization", operadorContextual))

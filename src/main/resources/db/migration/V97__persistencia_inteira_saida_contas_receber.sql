@@ -1,14 +1,6 @@
--- Cutover exclusivo do PostgreSQL local de teste; preserva os valores já registrados.
+-- Conversão canônica para persistência inteira em milionésimos: saída e contas a receber.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
-
-DO $$
-BEGIN
-    IF current_database() <> 'estacionamento_kaneko_fiscal_20261105_test'
-        OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1' THEN
-        RAISE EXCEPTION 'V97 restrita ao banco fiscal local de teste';
-    END IF;
-END $$;
 
 -- Os demais CHECKs (positividade, limites entre valores) acompanham as colunas.
 ALTER TABLE item_nota_saida DROP CONSTRAINT ck_item_saida_valores;

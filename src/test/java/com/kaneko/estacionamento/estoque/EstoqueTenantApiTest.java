@@ -265,7 +265,12 @@ class EstoqueTenantApiTest {
         receber(produtoA, "1", "1:1");
         String etag = mvc.perform(get("/api/produtos/{id}", produtoA)
                         .header(HttpHeaders.AUTHORIZATION, tenantA.tokenContextual()))
-                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantidade").value(1))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        mvc.perform(get("/api/produtos").header(HttpHeaders.AUTHORIZATION, tenantA.tokenContextual()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.id == " + produtoA + ")].quantidade").value(1));
         assertThat(etag).isNotBlank();
         mvc.perform(delete("/api/produtos/{id}", produtoA)
                         .header(HttpHeaders.AUTHORIZATION, tenantA.tokenContextual())

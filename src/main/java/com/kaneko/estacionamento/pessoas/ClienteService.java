@@ -117,7 +117,7 @@ public class ClienteService {
             }
             throw new CampoInvalidoException("documento", "Informe um CNPJ válido.");
         }
-        return Documentos.soDigitos(valor);
+        return Documentos.exigirDigitos(valor, "documento", "Informe um documento válido.");
     }
 
     private void aplicar(

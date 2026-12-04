@@ -16,17 +16,19 @@ import com.kaneko.estacionamento.fiscal.dto.NotaServicoDetalheResponse;
 import com.kaneko.estacionamento.fiscal.dto.NotaServicoRequest;
 import com.kaneko.estacionamento.fiscal.dto.NotaServicoResponse;
 import com.kaneko.estacionamento.fiscal.dto.ParcelaNotaEntradaResponse;
-import com.kaneko.estacionamento.pagamento.FormaPagamento;
-import com.kaneko.estacionamento.pagamento.CondicaoPagamentoRepository;
-import com.kaneko.estacionamento.pagamento.FormaPagamentoRepository;
-import com.kaneko.estacionamento.pagamento.ParcelaCondicaoPagamento;
-import com.kaneko.estacionamento.patio.MensalistaRepository;
-import com.kaneko.estacionamento.patio.MovimentacaoRepository;
-import com.kaneko.estacionamento.pessoas.Cliente;
-import com.kaneko.estacionamento.pessoas.ClienteRepository;
 import com.kaneko.estacionamento.ordensservico.OrdemServico;
 import com.kaneko.estacionamento.ordensservico.OrdemServicoRepository;
 import com.kaneko.estacionamento.ordensservico.StatusOrdemServico;
+import com.kaneko.estacionamento.pagamento.CondicaoPagamentoRepository;
+import com.kaneko.estacionamento.pagamento.FormaPagamento;
+import com.kaneko.estacionamento.pagamento.FormaPagamentoRepository;
+import com.kaneko.estacionamento.pagamento.ParcelaCondicaoPagamento;
+import com.kaneko.estacionamento.patio.Mensalista;
+import com.kaneko.estacionamento.patio.MensalistaRepository;
+import com.kaneko.estacionamento.patio.Movimentacao;
+import com.kaneko.estacionamento.patio.MovimentacaoRepository;
+import com.kaneko.estacionamento.pessoas.Cliente;
+import com.kaneko.estacionamento.pessoas.ClienteRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -44,8 +46,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Regras de negocio da nota de servico (NFS-e): calcula o ISS e o total, e
- * controla o ciclo PENDENTE -> EMITIDA -> CANCELADA.
+ * Regras de negocio da nota de servico (NFS-e): calcula o ISS sobre a base
+ * liquida e o total, e controla o ciclo PENDENTE -> EMITIDA -> CANCELADA.
  */
 @Service
 public class NotaServicoService {
@@ -129,15 +131,7 @@ public class NotaServicoService {
     public NotaServico criar(Long organizacaoId, NotaServicoRequest req) {
         NotaServico nota = new NotaServico();
         nota.setOrganizacaoId(organizacaoId);
-        nota.setNumero(req.numero().trim());
-        nota.setModelo(req.modelo() != null && !req.modelo().isBlank() ? req.modelo() : "55");
-        nota.setSerie(req.serie() != null && !req.serie().isBlank() ? req.serie() : "1");
-        boolean duplicada = organizacaoId == null
-                ? repository.existsByOrganizacaoIdIsNullAndNumeroAndSerie(nota.getNumero(), nota.getSerie())
-                : repository.existsByOrganizacaoIdAndNumeroAndSerie(organizacaoId, nota.getNumero(), nota.getSerie());
-        if (duplicada) {
-            throw new ConflitoException("Já existe uma nota de serviço com este número/série.");
-        }
+        aplicarIdentificacao(organizacaoId, nota, req, null);
         aplicar(organizacaoId, nota, req);
         nota.setSituacao(SituacaoNotaServico.PENDENTE);
         nota = repository.saveAndFlush(nota);
@@ -153,10 +147,33 @@ public class NotaServicoService {
         }
         exigirVersao(nota, versao);
         Map<String, Object> anterior = snapshot(nota);
+        aplicarIdentificacao(organizacaoId, nota, req, id);
         aplicar(organizacaoId, nota, req);
         nota = repository.saveAndFlush(nota);
         auditar(nota, "NOTA_SERVICO_ATUALIZADA", anterior, snapshot(nota));
         return nota;
+    }
+
+    private void aplicarIdentificacao(Long organizacaoId, NotaServico nota, NotaServicoRequest req, Long ignorarId) {
+        String numero = req.numero().trim();
+        String modelo = req.modelo() != null && !req.modelo().isBlank() ? req.modelo().trim() : "55";
+        String serie = req.serie() != null && !req.serie().isBlank() ? req.serie().trim() : "1";
+        boolean duplicada;
+        if (organizacaoId == null) {
+            duplicada = ignorarId == null
+                    ? repository.existsByOrganizacaoIdIsNullAndNumeroAndSerie(numero, serie)
+                    : repository.existsByOrganizacaoIdIsNullAndNumeroAndSerieAndIdNot(numero, serie, ignorarId);
+        } else {
+            duplicada = ignorarId == null
+                    ? repository.existsByOrganizacaoIdAndNumeroAndSerie(organizacaoId, numero, serie)
+                    : repository.existsByOrganizacaoIdAndNumeroAndSerieAndIdNot(organizacaoId, numero, serie, ignorarId);
+        }
+        if (duplicada) {
+            throw new ConflitoException("Já existe uma nota de serviço com este número/série.");
+        }
+        nota.setNumero(numero);
+        nota.setModelo(modelo);
+        nota.setSerie(serie);
     }
 
     @Transactional
@@ -240,16 +257,25 @@ public class NotaServicoService {
                     ? servicoRepository.findByIdAndOrganizacaoIdIsNull(req.servicoId())
                     : servicoRepository.findByIdAndOrganizacaoId(req.servicoId(), organizacaoId))
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Servico", req.servicoId())) : null);
-        if (organizacaoId != null && (req.movimentacaoId() != null || req.mensalistaId() != null)) {
-            throw new ConflitoException(
-                    "Origens de patio so podem ser usadas apos sua migracao tenant-aware.");
+
+        Movimentacao movimentacao = req.movimentacaoId() == null ? null
+                : (organizacaoId == null
+                    ? movimentacaoRepository.findByIdAndOrganizacaoIdIsNull(req.movimentacaoId())
+                    : movimentacaoRepository.findByIdAndOrganizacaoId(req.movimentacaoId(), organizacaoId))
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Movimentacao", req.movimentacaoId()));
+
+        Mensalista mensalista = req.mensalistaId() == null ? null
+                : (organizacaoId == null
+                    ? mensalistaRepository.findByIdAndOrganizacaoIdIsNull(req.mensalistaId())
+                    : mensalistaRepository.findByIdAndOrganizacaoId(req.mensalistaId(), organizacaoId))
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Mensalista", req.mensalistaId()));
+        if (mensalista != null && !mensalista.getCliente().getId().equals(cliente.getId())) {
+            throw new ConflitoException("O cliente da nota diverge do contrato de mensalista informado.");
         }
-        nota.setMovimentacao(req.movimentacaoId() != null
-                ? movimentacaoRepository.findById(req.movimentacaoId())
-                .orElseThrow(() -> new RecursoNaoEncontradoException("Movimentacao", req.movimentacaoId())) : null);
-        nota.setMensalista(req.mensalistaId() != null
-                ? mensalistaRepository.findById(req.mensalistaId())
-                .orElseThrow(() -> new RecursoNaoEncontradoException("Mensalista", req.mensalistaId())) : null);
+
+        nota.setMovimentacao(movimentacao);
+        nota.setMensalista(mensalista);
+
         Long ordemAtual = nota.getOrdemServico() == null ? null : nota.getOrdemServico().getId();
         if (ordemAtual != null && req.ordemServicoId() != null && !ordemAtual.equals(req.ordemServicoId())) {
             throw new ConflitoException("Não é possível trocar a ordem de serviço da nota.");
@@ -320,11 +346,12 @@ public class NotaServicoService {
         if (desconto.compareTo(valorServico) > 0) {
             throw new ConflitoException("O desconto não pode exceder o valor do serviço.");
         }
+        BigDecimal baseLiquida = valorServico.subtract(desconto).max(BigDecimal.ZERO);
         nota.setValorServico(valorServico);
         nota.setAliquotaIss(aliquota);
-        nota.setValorIss(valorServico.multiply(aliquota).divide(CEM, MilionesimosConverter.ESCALA, RoundingMode.HALF_UP));
+        nota.setValorIss(baseLiquida.multiply(aliquota).divide(CEM, MilionesimosConverter.ESCALA, RoundingMode.HALF_UP));
         nota.setValorDesconto(desconto);
-        nota.setValorTotal(valorServico.subtract(desconto));
+        nota.setValorTotal(baseLiquida);
         if (ordemServico != null
                 && nota.getValorTotal().compareTo(ordemServico.getValorTotal()) != 0) {
             throw new ConflitoException("O valor total da nota diverge da ordem de servico.");
@@ -435,7 +462,7 @@ public class NotaServicoService {
     }
 
     private void salvarTitulo(NotaServico nota, int numero, int total, BigDecimal valor,
-            LocalDate vencimento, com.kaneko.estacionamento.pagamento.FormaPagamento forma) {
+            LocalDate vencimento, FormaPagamento forma) {
         ContaReceber titulo = new ContaReceber();
         titulo.setOrganizacaoId(nota.getOrganizacaoId());
         titulo.setCliente(nota.getCliente());
@@ -462,7 +489,9 @@ public class NotaServicoService {
     }
 
     private static Map<String, Object> snapshot(NotaServico nota) {
-        return Map.of("situacao", nota.getSituacao().name(),
+        return Map.of("numero", nota.getNumero(),
+                "serie", nota.getSerie(),
+                "situacao", nota.getSituacao().name(),
                 "clienteId", nota.getCliente().getId(),
                 "servicoId", nota.getServico() == null ? 0L : nota.getServico().getId(),
                 "valorTotal", nota.getValorTotal(),

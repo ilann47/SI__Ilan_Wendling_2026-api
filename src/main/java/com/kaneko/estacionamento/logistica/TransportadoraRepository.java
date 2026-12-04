@@ -1,6 +1,9 @@
 package com.kaneko.estacionamento.logistica;
 
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -9,11 +12,15 @@ import org.springframework.data.repository.query.Param;
 
 /**
  * Repositorio de {@link Transportadora}. Filtros dinamicos via
- * {@link JpaSpecificationExecutor}; a busca por id carrega cidade e condicao de
+ * {@link JpaSpecificationExecutor}; as consultas carregam cidade e condicao de
  * pagamento via {@link EntityGraph}.
  */
 public interface TransportadoraRepository extends JpaRepository<Transportadora, Long>,
         JpaSpecificationExecutor<Transportadora> {
+
+    @Override
+    @EntityGraph(attributePaths = {"cidade", "condicaoPagamento"})
+    Page<Transportadora> findAll(Specification<Transportadora> spec, Pageable pageable);
 
     @EntityGraph(attributePaths = {"cidade", "condicaoPagamento"})
     Optional<Transportadora> findByIdAndOrganizacaoId(Long id, Long organizacaoId);

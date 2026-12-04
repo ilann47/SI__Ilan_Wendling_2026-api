@@ -159,6 +159,36 @@ class MovimentacaoControllerTest {
     }
 
     @Test
+    void entradaComContratoAtivoForaDaVigenciaClassificaComoAvulso() throws Exception {
+        Cliente cli = new Cliente();
+        cli.setNome("Mensalista Vencido");
+        cli.setDocumento("88877766655");
+        cli = clienteRepository.save(cli);
+
+        Veiculo v = new Veiculo();
+        v.setPlaca("VEN1234");
+        v.setCliente(cli);
+        v = veiculoRepository.save(v);
+
+        Mensalista vencido = new Mensalista();
+        vencido.setCliente(cli);
+        vencido.setVeiculo(v);
+        vencido.setValorMensal(new BigDecimal("250.00"));
+        vencido.setDataInicio(LocalDate.now().minusMonths(2));
+        vencido.setDataFim(LocalDate.now().minusDays(1));
+        vencido.setStatus(StatusMensalista.ATIVO);
+        mensalistaRepository.save(vencido);
+
+        mvc.perform(post("/api/movimentacoes/entrada")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"veiculoId\": " + v.getId() + " }"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipo").value("AVULSO"))
+                .andExpect(jsonPath("$.mensalistaId").isEmpty())
+                .andExpect(jsonPath("$.tarifaId").isNotEmpty());
+    }
+
+    @Test
     void saidaDeMensalistaNaoCobra() throws Exception {
         Number id = entrar(veiculoMensalistaId);
         mvc.perform(post("/api/movimentacoes/" + id + "/saida"))

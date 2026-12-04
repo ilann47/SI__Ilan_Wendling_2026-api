@@ -127,12 +127,24 @@ class RelatorioControllerTest {
         nota.setSituacao(SituacaoNota.CONFIRMADA);
         notaSaidaRepository.save(nota);
 
+        ContaReceber legadoSemBaixa = new ContaReceber();
+        legadoSemBaixa.setCliente(cliente("90000000099"));
+        legadoSemBaixa.setValorOriginal(new BigDecimal("80.00"));
+        legadoSemBaixa.setValorTotal(new BigDecimal("80.00"));
+        legadoSemBaixa.setValorRecebido(new BigDecimal("80.00"));
+        legadoSemBaixa.setDataEmissao(LocalDate.now());
+        legadoSemBaixa.setDataVencimento(LocalDate.now());
+        legadoSemBaixa.setDataRecebimento(LocalDate.now());
+        legadoSemBaixa.setSituacao(SituacaoContaReceber.RECEBIDA);
+        contaReceberRepository.save(legadoSemBaixa);
+
         String hoje = LocalDate.now().toString();
         mvc.perform(get("/api/relatorios/faturamento").param("inicio", hoje).param("fim", hoje))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estacionamento").value(20.00))
                 .andExpect(jsonPath("$.vendas").value(50.00))
-                .andExpect(jsonPath("$.totalFaturado").value(70.00));
+                .andExpect(jsonPath("$.totalFaturado").value(70.00))
+                .andExpect(jsonPath("$.recebimentos").value(80.00));
     }
 
     @Test

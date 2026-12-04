@@ -2,6 +2,7 @@ package com.kaneko.estacionamento.usuario;
 
 import com.kaneko.estacionamento.usuario.dto.UsuarioRequest;
 import com.kaneko.estacionamento.usuario.dto.UsuarioResponse;
+import com.kaneko.estacionamento.usuario.dto.UsuarioUpdateRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -50,7 +51,7 @@ public class UsuarioController {
     }
 
     @PutMapping("/{id}")
-    public UsuarioResponse atualizar(@PathVariable Long id, @Valid @RequestBody UsuarioRequest req) {
+    public UsuarioResponse atualizar(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateRequest req) {
         return UsuarioResponse.from(service.atualizar(id, req));
     }
 

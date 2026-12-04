@@ -1,5 +1,6 @@
 package com.kaneko.estacionamento.common.security;
 
+import com.kaneko.estacionamento.rbac.RbacService;
 import com.kaneko.estacionamento.usuario.Usuario;
 import com.kaneko.estacionamento.usuario.UsuarioRepository;
 import jakarta.servlet.FilterChain;
@@ -7,9 +8,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.List;
 import java.util.ArrayList;
-import com.kaneko.estacionamento.rbac.RbacService;
+import java.util.List;
+import java.util.Set;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -53,16 +54,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 JwtService.Claims claims = jwtService.validar(header.substring(PREFIXO.length()));
                 Usuario usuario = buscarUsuarioAtivo(claims);
                 ContextoOrganizacao contexto = validarContextoQuandoPresente(claims, usuario);
+                List<String> permissoes = contexto != null
+                        ? rbacService.permissoes(contexto.membershipId(), contexto.organizacaoId())
+                        : List.of();
                 UsuarioAutenticado principal = new UsuarioAutenticado(
                         usuario.getId(), usuario.getLogin(), usuario.getNome(), usuario.getEmail(),
                         usuario.getPerfil(),
                         contexto != null ? contexto.organizacaoId() : null,
                         contexto != null ? contexto.membershipId() : null,
-                        contexto != null ? contexto.membershipVersion() : null);
+                        contexto != null ? contexto.membershipVersion() : null,
+                        contexto != null ? Set.copyOf(permissoes) : null);
                 var authorities = new ArrayList<SimpleGrantedAuthority>();
                 authorities.add(new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name()));
-                if (contexto != null) rbacService.permissoes(contexto.membershipId(), contexto.organizacaoId())
-                        .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERMISSION_" + p)));
+                permissoes.forEach(p -> authorities.add(new SimpleGrantedAuthority("PERMISSION_" + p)));
                 var authentication = new UsernamePasswordAuthenticationToken(principal, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (RuntimeException ignored) {

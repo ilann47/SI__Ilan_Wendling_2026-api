@@ -123,7 +123,14 @@ public class FinanceiroConsultaService {
             search.add(cb.like(cb.lower(person.get("documento")), like, '\\'));
             search.add(cb.like(cb.lower(root.get("observacao")), like, '\\'));
             for (String origem : origens(pagar)) {
-                if (origem.startsWith("nota")) search.add(cb.like(cb.lower(root.join(origem, JoinType.LEFT).get("numero")), like, '\\'));
+                if (origem.startsWith("nota")) {
+                    var nota = root.join(origem, JoinType.LEFT);
+                    search.add(cb.like(cb.lower(nota.get("numero")), like, '\\'));
+                    if (origem.equals("notaEntrada")) {
+                        search.add(cb.like(cb.lower(nota.get("modelo")), like, '\\'));
+                        search.add(cb.like(cb.lower(nota.get("serie")), like, '\\'));
+                    }
+                }
             }
             if (f.search().trim().matches("[0-9]{1,18}")) search.add(cb.equal(root.get("id"), Long.parseLong(f.search().trim())));
             p.add(cb.or(search.toArray(Predicate[]::new)));

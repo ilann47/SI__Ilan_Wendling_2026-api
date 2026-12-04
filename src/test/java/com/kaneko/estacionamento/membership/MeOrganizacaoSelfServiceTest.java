@@ -191,7 +191,7 @@ class MeOrganizacaoSelfServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.111.111/1111-11", "12.345.678/0001-90"})
+    @ValueSource(strings = {"00.000.000/0000-00", "11.111.111/1111-11", "12.345.678/0001-90"})
     void rejeitaCnpjInvalidoSemCriarOrganizacao(String documento) throws Exception {
         ContaRegistrada conta = registrar("selfserve.cnpj", "selfserve.cnpj@example.com");
 
@@ -206,6 +206,54 @@ class MeOrganizacaoSelfServiceTest {
         mvc.perform(get("/api/v1/me/organizations").header("Authorization", conta.authorization()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void permiteTrocarPropriaSenhaValidandoSenhaAtualENovaSenha() throws Exception {
+        ContaRegistrada conta = registrar("selfserve.senha", "selfserve.senha@example.com");
+
+        mvc.perform(post("/api/v1/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"senha-segura-123\",\"newPassword\":\"nova-senha-456\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/api/v1/me/password")
+                        .header("Authorization", conta.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"errada-123\",\"newPassword\":\"nova-senha-456\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erros.currentPassword").value("A senha atual está incorreta."));
+
+        mvc.perform(post("/api/v1/me/password")
+                        .header("Authorization", conta.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"senha-segura-123\",\"newPassword\":\"senha-segura-123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erros.newPassword").exists());
+
+        mvc.perform(post("/api/v1/me/password")
+                        .header("Authorization", conta.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"senha-segura-123\",\"newPassword\":\"12345\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erros.newPassword").exists());
+
+        mvc.perform(post("/api/v1/me/password")
+                        .header("Authorization", conta.authorization())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"senha-segura-123\",\"newPassword\":\"nova-senha-456\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"login\":\"selfserve.senha\",\"senha\":\"senha-segura-123\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"login\":\"selfserve.senha\",\"senha\":\"nova-senha-456\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
     @Test

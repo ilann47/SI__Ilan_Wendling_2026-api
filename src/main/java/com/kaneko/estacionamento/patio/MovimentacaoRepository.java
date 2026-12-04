@@ -29,6 +29,8 @@ public interface MovimentacaoRepository extends JpaRepository<Movimentacao, Long
     /** Ocupacao de um patio: quantas movimentacoes estao com o status informado (ABERTO). */
     long countByPatioIdAndStatus(Long patioId, StatusMovimentacao status);
 
+    boolean existsByMensalistaId(Long mensalistaId);
+
     /** Patio atual: movimentacoes abertas, ordenadas pela entrada (relatorio 4.26). */
     @EntityGraph(attributePaths = {"veiculo", "mensalista"})
     List<Movimentacao> findByStatusOrderByDataEntradaAsc(StatusMovimentacao status);

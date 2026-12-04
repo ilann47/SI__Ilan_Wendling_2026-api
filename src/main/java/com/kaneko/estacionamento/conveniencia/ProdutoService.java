@@ -9,11 +9,16 @@ import com.kaneko.estacionamento.common.web.FiltroSpecs;
 import com.kaneko.estacionamento.conveniencia.dto.ProdutoRequest;
 import com.kaneko.estacionamento.conveniencia.dto.ProdutoResponse;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,12 +29,13 @@ public class ProdutoService {
     private final UnidadeMedidaRepository unidades;
     private final CategoriaRepository categorias;
     private final AuditoriaService auditoria;
+    private final JdbcTemplate jdbc;
 
     public ProdutoService(ProdutoRepository repository, MarcaRepository marcas,
             UnidadeMedidaRepository unidades, CategoriaRepository categorias,
-            AuditoriaService auditoria) {
+            AuditoriaService auditoria, JdbcTemplate jdbc) {
         this.repository=repository; this.marcas=marcas; this.unidades=unidades;
-        this.categorias=categorias; this.auditoria=auditoria;
+        this.categorias=categorias; this.auditoria=auditoria; this.jdbc=jdbc;
     }
 
     @Transactional(readOnly=true)
@@ -39,7 +45,55 @@ public class ProdutoService {
                 FiltroSpecs.igual("organizacaoId",org), FiltroSpecs.contemIgnoreCase("nome",nome),
                 FiltroSpecs.fkId("marca",marcaId), FiltroSpecs.fkId("categoria",categoriaId),
                 FiltroSpecs.igual("ativo",ativo));
-        return repository.findAll(filtro,pageable).map(ProdutoResponse::from);
+        Page<Produto> pagina = repository.findAll(filtro, pageable);
+        if (org == null || pagina.isEmpty()) {
+            return pagina.map(ProdutoResponse::from);
+        }
+        Map<Long, BigDecimal> saldos = saldosConsolidados(org,
+                pagina.getContent().stream().map(Produto::getId).toList());
+        return pagina.map(p -> ProdutoResponse.from(p, saldos.getOrDefault(p.getId(), BigDecimal.ZERO)));
+    }
+
+    @Transactional(readOnly=true)
+    public ProdutoResponse buscarResponse(Long org, Long id) {
+        return paraResponse(buscar(org, id));
+    }
+
+    @Transactional(readOnly=true)
+    public ProdutoResponse paraResponse(Produto p) {
+        if (p.getOrganizacaoId() == null) {
+            return ProdutoResponse.from(p);
+        }
+        BigDecimal saldo = saldosConsolidados(p.getOrganizacaoId(), List.of(p.getId()))
+                .getOrDefault(p.getId(), BigDecimal.ZERO);
+        return ProdutoResponse.from(p, saldo);
+    }
+
+    private Map<Long, BigDecimal> saldosConsolidados(Long org, List<Long> produtoIds) {
+        if (org == null || produtoIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(produtoIds.size(), "?"));
+        List<Object> args = new ArrayList<>(produtoIds.size() + 1);
+        args.add(org);
+        args.addAll(produtoIds);
+        Map<Long, BigDecimal> resultado = new HashMap<>();
+        jdbc.query(
+                "SELECT produto_id, COALESCE(SUM(quantidade_micros), 0) * 0.000001 AS quantidade "
+                        + "FROM saldo_estoque WHERE organizacao_id = ? AND produto_id IN ("
+                        + placeholders + ") GROUP BY produto_id",
+                rs -> {
+                    BigDecimal qtd = rs.getBigDecimal("quantidade");
+                    resultado.put(rs.getLong("produto_id"),
+                            qtd == null ? BigDecimal.ZERO : normalizarEscala(qtd));
+                },
+                args.toArray());
+        return resultado;
+    }
+
+    private static BigDecimal normalizarEscala(BigDecimal valor) {
+        BigDecimal semZeros = valor.stripTrailingZeros();
+        return semZeros.scale() < 0 ? semZeros.setScale(0) : semZeros;
     }
 
     @Transactional(readOnly=true)

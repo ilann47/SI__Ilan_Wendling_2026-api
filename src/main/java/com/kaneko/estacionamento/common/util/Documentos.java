@@ -1,5 +1,7 @@
 package com.kaneko.estacionamento.common.util;
 
+import com.kaneko.estacionamento.common.exception.CampoInvalidoException;
+
 /**
  * Utilitario para normalizacao de documentos (CPF/CNPJ). Armazena-se apenas os
  * digitos, tornando a unicidade robusta a mascaras diferentes (por exemplo
@@ -11,15 +13,25 @@ public final class Documentos {
     }
 
     /**
-     * Retorna somente os digitos do valor. Quando o valor nao contem nenhum
-     * digito, devolve o texto original apenas aparado, para nao mascarar um
-     * erro de preenchimento.
+     * Retorna somente os digitos do valor, ou string vazia quando nenhum digito
+     * estiver presente.
      */
     public static String soDigitos(String valor) {
         if (valor == null) {
             return null;
         }
-        String digitos = valor.replaceAll("\\D", "");
-        return digitos.isEmpty() ? valor.trim() : digitos;
+        return valor.replaceAll("\\D", "");
+    }
+
+    /**
+     * Extrai os digitos obrigatorios do campo informado, lancando
+     * {@link CampoInvalidoException} quando o resultado ficar vazio.
+     */
+    public static String exigirDigitos(String valor, String campo, String mensagem) {
+        String digitos = soDigitos(valor);
+        if (digitos == null || digitos.isEmpty()) {
+            throw new CampoInvalidoException(campo, mensagem);
+        }
+        return digitos;
     }
 }
